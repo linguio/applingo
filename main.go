@@ -5,6 +5,7 @@ import (
 	"log"
 	"runtime"
 
+	"github.com/linguio/applingo/internal/service/desktop"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -24,9 +25,26 @@ func main() {
 		icon = windowsIcon
 	}
 
-	app := application.New(application.Options{
-		Name: "AppLingo",
-		Icon: icon,
+	var app *application.App
+	var window *application.WebviewWindow
+	service := desktop.New(desktop.Dialogs{
+		Root: func() (string, error) {
+			return app.Dialog.OpenFile().AttachToWindow(window).CanChooseFiles(false).
+				CanChooseDirectories(true).PromptForSingleSelection()
+		},
+		Files: func() ([]string, error) {
+			return app.Dialog.OpenFile().AttachToWindow(window).CanChooseFiles(true).
+				AddFilter("Chromium DataPack", "*.pak").PromptForMultipleSelection()
+		},
+		Save: func(format string) (string, error) {
+			return app.Dialog.SaveFile().AttachToWindow(window).SetFilename("applingo."+format).
+				AddFilter(format, "*."+format).PromptForSingleSelection()
+		},
+	})
+	app = application.New(application.Options{
+		Name:     "AppLingo",
+		Icon:     icon,
+		Services: []application.Service{application.NewService(service)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(frontend),
 		},
@@ -35,7 +53,7 @@ func main() {
 		},
 	})
 
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "AppLingo",
 		Width:  900,
 		Height: 600,
