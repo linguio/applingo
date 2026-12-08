@@ -125,7 +125,7 @@ func (s *Service) SaveExport(format string, id int, indices []int) (string, erro
 	}
 	rows := status.Result.Rows
 	if indices != nil {
-		rows = make([]extract.Row, 0, len(indices))
+		rows = make([]extract.ComparisonRow, 0, len(indices))
 		for _, index := range indices {
 			if index < 0 || index >= len(status.Result.Rows) {
 				return "", fmt.Errorf("invalid export row %d", index)

@@ -45,7 +45,7 @@ func List(ctx context.Context, all bool) ([]App, error) {
 				if err != nil {
 					continue
 				}
-				app := readApp(sub, fmt.Sprintf("%s/%x/%s", hive.name, view, name))
+				app := readApp(sub, fmt.Sprintf("%s/%x/%s", hive.name, view, name), name)
 				sub.Close()
 				if app.Name == "" || (!all && app.Classification == "system") {
 					continue
@@ -67,7 +67,7 @@ func List(ctx context.Context, all bool) ([]App, error) {
 	return apps, nil
 }
 
-func readApp(key registry.Key, id string) App {
+func readApp(key registry.Key, id, recordName string) App {
 	read := func(name string) string {
 		value, kind, _ := key.GetStringValue(name)
 		if kind == registry.EXPAND_SZ {
@@ -82,6 +82,7 @@ func readApp(key registry.Key, id string) App {
 	if !filepath.IsAbs(location) {
 		location = ""
 	}
+	registeredLocation := location
 	if location == "" {
 		icon := read("DisplayIcon")
 		if index := strings.LastIndexByte(icon, ','); index >= 0 {
@@ -94,5 +95,10 @@ func readApp(key registry.Key, id string) App {
 			}
 		}
 	}
-	return App{id, read("DisplayName"), read("DisplayVersion"), read("Publisher"), location, classify(system, read("ReleaseType"))}
+	name, publisher := read("DisplayName"), read("Publisher")
+	classification := classify(system, read("ReleaseType"))
+	if classification != "system" && isWindowsComponent(name, recordName, publisher, registeredLocation, read("UninstallString"), os.Getenv("SystemRoot"), []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")}) {
+		classification = "system"
+	}
+	return App{id, name, read("DisplayVersion"), publisher, location, classification}
 }

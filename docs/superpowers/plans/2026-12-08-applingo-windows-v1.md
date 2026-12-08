@@ -26,25 +26,25 @@
 
 文件 internal/service/discovery/discovery.go、registry_windows.go、discovery_test.go。契约 List(ctx context.Context, all bool) ([]App, error)，Roots(app App) ([]string, error)。App JSON 字段 id,name,version,publisher,installLocation,classification。
 
-- [ ] 测试 SystemComponent=1 隐藏，未知保留，all 显示两者，两个版本均识别且安装根本身不成为候选。
+- [ ] 测试 SystemComponent=1 隐藏，未知保留，已证实的 Windows 内置项、KB 更新和 DriverStore 驱动默认隐藏，all 显示全部，两个版本均识别且安装根本身不成为候选。
 - [ ] go test ./internal/service/discovery，预期缺少实现。
 - [ ] 用 x/sys/windows/registry 枚举四个视图，复用分类、去重和受限候选识别。
 - [ ] 重跑同命令，预期通过。确认 Chrome 注册记录显示两个 locales。
 
 ### 2. 扫描确认范围
 
-文件 internal/service/extract/scan.go、pak.go、scan_test.go。扫描契约 Scan(ctx context.Context, selection Selection, report func(Progress)) (Result, error)。Selection 含 roots、files、installLocation。Progress 含 filesDone、filesTotal、rowsFound。Result 含 rows、diagnostics。Row 含 language,key,text,source。Diagnostic 含 source,message。
+文件 internal/service/extract/scan.go、pak.go、scan_test.go。扫描契约 Scan(ctx context.Context, selection Selection, report func(Progress)) (Result, error)。Selection 含 roots、files、installLocation。Progress 含 filesDone、filesTotal、rowsFound。Result 含 rows、diagnostics。原始 Row 含 language,key,text,source。Result.rows 为 ComparisonRow，含 zh-CN、en、ja、key、sources。Diagnostic 含 source,message。
 
 - [ ] 用最小 v5 合成包测试 ID、UTF-8、别名、unknown、坏偏移跳过、取消及 Windows junction 越界拒绝。
 - [ ] go test ./internal/service/extract，预期缺少实现。
 - [ ] 实现确认范围与文件去重，校验每级路径及重解析属性。用有界读取，验证头、顺序偏移、终止条目、别名下标及 UTF-8，逐文件提交诊断，扫描中检查 ctx。
-- [ ] 重跑同命令，预期通过。实包两文件合计 25484 个索引 ID，其中 2 个非 UTF-8 gzip 项跳过，预期 25482 条文本结果，逐项核对各文件条目和来源。
+- [ ] 重跑同命令，预期通过。实包选 en-US、zh-CN、ja。同目录与资源 ID 对齐为 12,741 行，三个 gzip 二进制项跳过。合成包验证缺项、其它语言、冲突及跨版本和命名空间隔离。
 
 ### 3. 共用序列化和 Cobra
 
-文件 internal/service/export/export.go、export_test.go、cmd/applingo/main.go、main_test.go。契约 Write(w io.Writer, format string, rows []extract.Row) error。CLI 提供 apps [--all]、roots --app ID、extract [--app ID] [--root PATH] [--file PATH] --format csv|jsonl。
+文件 internal/service/export/export.go、export_test.go、cmd/applingo/main.go、main_test.go。契约 Write(w io.Writer, format string, rows []extract.ComparisonRow) error。CLI 提供 apps [--all]、roots --app ID、extract [--app ID] [--root PATH] [--file PATH] --format csv|jsonl。
 
-- [ ] 测试中文 BOM、逗号与换行、公式前缀、JSONL 原文以及 stdout 与 stderr 隔离。
+- [ ] 测试中文 BOM、三列表头和值、逗号与换行、公式前缀、JSONL 仅含 zh-CN、en、ja，验证 stdout 和 stderr 隔离。
 - [ ] go test ./internal/service/export ./cmd/applingo，预期缺少实现。
 - [ ] 实现两类序列化及其错误传递。Cobra 使用信号上下文，诊断串行写 stderr，声明根或文件才扫描。
 - [ ] 重跑同命令，预期通过。用 cmd 重定向保留 CLI 原始字节。
@@ -60,14 +60,14 @@
 
 ### 5. 独立结果组件
 
-Cursor 仅负责 frontend/src/components/Results.tsx 和该组件专属样式。提供 rows、busy、progress、diagnostics、onCancel 和 onExport(format, scope, rows)，scope 为 filtered 或 all，rows 为对应对象数组。由主线把过滤后对象映射到结果索引并调用 Go。组件不直接调用 Wails。
+Cursor 仅负责 frontend/src/components/Results.tsx 和该组件专属样式。提供 rows、busy、progress、diagnostics、onCancel 和 onExport(format, scope, indices)，scope 为 filtered 或 all，indices 对应共享对照结果索引，全部传 null。当前界面从官方 shadcn/ui 注册表引入交互组件。组件不直接调用 Wails。
 
-- [ ] 验证动态语言、unknown、搜索、诊断、进度、取消及全部/筛选导出的实际行；扫描中旧结果仍能读取。
+- [ ] 验证固定三列、缺项留空、三列搜索、诊断、进度、取消及全部/筛选导出的实际行；扫描中旧结果仍能读取。
 - [ ] 挂载组件后构建并在 Windows 桌面检查，保留无应用内顶栏布局。
 
 ### 6. 同一样本双端验收
 
-- [ ] 在显示全部前后核对 Chrome 可见；选 158.0.8127.108 的两个具体 pak，验证另一版本无输出。
-- [ ] CLI 与 GUI 各导出 JSONL、CSV，对应文件逐行或逐字节比较。验证 101、104、zh-CN 147，确认相同来源和 25482 条文本记录。取消后确认旧结果仍在。
-- [ ] 在实际桌面原生保存窗口保存 CSV，用 Excel.Application COM Workbooks.Open 打开该文件核对表头、列数、书签栏和行数，记录真实绝对路径与证据。环境缺失时记录阻塞，不以解析器代替 Excel。
+- [ ] 在显示全部前后核对 Chrome 可见；选 158.0.8127.108 的三个语言 pak，验证另一版本无输出。
+- [ ] CLI 与 GUI 各导出 JSONL、CSV，对应文件逐行或逐字节比较。验证资源 147 的中英日三个值、相同来源和 12,741 条对照记录。取消后确认旧结果仍在。
+- [ ] 在实际桌面原生保存窗口保存 CSV，用 Excel.Application COM Workbooks.Open 打开该文件核对三列表头、列数、书签栏及其英日译文和行数，记录真实绝对路径与证据。环境缺失时记录阻塞，不以解析器代替 Excel。
 - [ ] 关键节点交协调者安排一次只读复核。运行 go test ./...、前端构建、git diff --check；按已授权范围可进行仅本地提交。

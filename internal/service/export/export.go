@@ -10,13 +10,13 @@ import (
 	"github.com/linguio/applingo/internal/service/extract"
 )
 
-func Write(out io.Writer, format string, rows []extract.Row) error {
+func Write(out io.Writer, format string, rows []extract.ComparisonRow) error {
 	switch format {
 	case "jsonl":
 		encoder := json.NewEncoder(out)
 		encoder.SetEscapeHTML(false)
 		for _, row := range rows {
-			if err := encoder.Encode(row); err != nil {
+			if err := encoder.Encode(row.Translation); err != nil {
 				return err
 			}
 		}
@@ -26,11 +26,11 @@ func Write(out io.Writer, format string, rows []extract.Row) error {
 			return err
 		}
 		w := csv.NewWriter(out)
-		if err := w.Write([]string{"language", "key", "text", "source"}); err != nil {
+		if err := w.Write([]string{"简体中文", "英语", "日语"}); err != nil {
 			return err
 		}
 		for _, row := range rows {
-			if err := w.Write([]string{safeCell(row.Language), safeCell(row.Key), safeCell(row.Text), safeCell(row.Source)}); err != nil {
+			if err := w.Write([]string{safeCell(row.SimplifiedChinese), safeCell(row.English), safeCell(row.Japanese)}); err != nil {
 				return err
 			}
 		}

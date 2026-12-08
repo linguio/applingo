@@ -15,7 +15,7 @@ func TestCanceledScanKeepsExportableResult(t *testing.T) {
 			<-ctx.Done()
 			return extract.Result{}, ctx.Err()
 		}
-		return extract.Result{Rows: []extract.Row{{Key: "147"}}}, nil
+		return extract.Result{Rows: []extract.ComparisonRow{{Key: "147"}}}, nil
 	}
 	wait := func(id int, state string) {
 		t.Helper()

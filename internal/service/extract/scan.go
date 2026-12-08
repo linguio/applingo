@@ -34,8 +34,8 @@ type Progress struct {
 	RowsFound  int `json:"rowsFound"`
 }
 type Result struct {
-	Rows        []Row        `json:"rows"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
+	Rows        []ComparisonRow `json:"rows"`
+	Diagnostics []Diagnostic    `json:"diagnostics"`
 }
 
 var tag = regexp.MustCompile("^[a-zA-Z]{2,3}(-[a-zA-Z]{4})?(-([a-zA-Z]{2}|[0-9]{3}))?$")
@@ -57,7 +57,8 @@ func languageOf(path string) string {
 }
 
 func Scan(ctx context.Context, selection Selection, report func(Progress)) (Result, error) {
-	result := Result{Rows: []Row{}, Diagnostics: []Diagnostic{}}
+	result := Result{Rows: []ComparisonRow{}, Diagnostics: []Diagnostic{}}
+	var raw []Row
 	diagnose := func(path string, err error) {
 		result.Diagnostics = append(result.Diagnostics, Diagnostic{path, err.Error()})
 	}
@@ -126,10 +127,10 @@ func Scan(ctx context.Context, selection Selection, report func(Progress)) (Resu
 		}
 		if rows != nil && (err == nil || len(rows) > 0) {
 			succeeded++
-			result.Rows = append(result.Rows, rows...)
+			raw = append(raw, rows...)
 		}
 		progress.FilesDone++
-		progress.RowsFound = len(result.Rows)
+		progress.RowsFound = len(raw)
 		emit()
 	}
 	if err := ctx.Err(); err != nil {
@@ -138,6 +139,14 @@ func Scan(ctx context.Context, selection Selection, report func(Progress)) (Resu
 	if succeeded == 0 {
 		return result, errors.New("no readable localization packs in the confirmed selection")
 	}
+	var comparisonDiagnostics []Diagnostic
+	result.Rows, comparisonDiagnostics = Compare(raw)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	result.Diagnostics = append(result.Diagnostics, comparisonDiagnostics...)
+	progress.RowsFound = len(result.Rows)
+	emit()
 	return result, nil
 }
 
