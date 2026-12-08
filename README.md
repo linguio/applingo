@@ -17,3 +17,14 @@
 <p align="center">
   <img src="./assets/applingo-client-architecture.svg" width="820" alt="AppLingo 客户端架构">
 </p>
+
+### Run Locally
+
+On Windows, use Go 1.26+, Node.js 24 LTS, and Microsoft Edge WebView2 Runtime.
+From the repository root, build the frontend and launch the desktop window:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run build
+go run .
+```

@@ -5,3 +5,8 @@
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Desktop build outputs
+/bin/
+/frontend/dist/
+/frontend/node_modules/
