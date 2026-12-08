@@ -1,26 +1,87 @@
-:root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+﻿:root {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #172236;
+  background: #f1f5fa;
+  color-scheme: light;
 }
-
+* {
+  box-sizing: border-box;
+}
 body {
   margin: 0;
-  background: Canvas;
-  color: CanvasText;
 }
-
-main {
+.workspace {
+  padding: 18px;
   display: grid;
-  min-height: 100vh;
-  place-items: center;
+  gap: 14px;
 }
-
-.brand {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-}
-
-.brand h1 {
+.scope {
   margin: 0;
+  padding: 16px;
+  border: 1px solid #d4deec;
+  border-radius: 10px;
+  background: white;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.scope legend {
+  font-weight: 650;
+  padding: 0 7px;
+}
+.scope select {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid #c6d3e4;
+  border-radius: 6px;
+  background: white;
+  color: inherit;
+}
+.location,
+.message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.location,
+.resource {
+  font-size: 13px;
+}
+.resource {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.ui-button {
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ui-button--default {
+  background: #243a5b;
+  color: #fff;
+}
+.ui-button--outline {
+  background: white;
+  color: #203755;
+  border-color: #c6d3e4;
+}
+.ui-button:focus-visible {
+  outline: 2px solid #4777be;
+  outline-offset: 2px;
+}
+.ui-button:disabled,
+.scope:disabled .ui-button {
+  opacity: 0.55;
+  cursor: default;
 }

@@ -83,22 +83,21 @@ function groupRows(rows: readonly ResultRow[]): {
     return a.localeCompare(b);
   });
 
-  const grouped = [...map.values()].sort((a, b) =>
-    a.key.localeCompare(b.key),
-  );
+  const grouped = [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
 
   return { languages, grouped };
 }
 
-function filterGrouped(
-  grouped: GroupedRow[],
-  query: string,
-): GroupedRow[] {
+function filterGrouped(grouped: GroupedRow[], query: string): GroupedRow[] {
   const q = query.trim().toLowerCase();
   if (!q) return grouped;
 
   return grouped.filter((row) => {
-    if (row.key.toLowerCase().includes(q)) return true;
+    if (
+      row.key.toLowerCase().includes(q) ||
+      row.source.toLowerCase().includes(q)
+    )
+      return true;
     if (row.referenceText.toLowerCase().includes(q)) return true;
     for (const text of row.byLanguage.values()) {
       if (text.toLowerCase().includes(q)) return true;
@@ -145,12 +144,20 @@ export function Results({
   onExport,
 }: ResultsProps) {
   const [search, setSearch] = useState("");
+  const [language, setLanguage] = useState("");
+  const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<Set<DetailKey>>(() => new Set());
 
   const { languages, grouped } = useMemo(() => groupRows(rows), [rows]);
   const filtered = useMemo(
-    () => filterGrouped(grouped, search),
-    [grouped, search],
+    () =>
+      filterGrouped(
+        languages.includes(language)
+          ? grouped.filter((row) => row.byLanguage.has(language))
+          : grouped,
+        search,
+      ),
+    [grouped, search, language, languages],
   );
 
   const toggleDetail = (id: DetailKey) => {
@@ -164,12 +171,15 @@ export function Results({
 
   const handleExport = (format: ExportFormat, scope: ExportScope) => {
     const exportRows =
-      scope === "filtered"
-        ? groupedToFlatRows(filtered)
-        : [...rows];
+      scope === "filtered" ? groupedToFlatRows(filtered) : [...rows];
     onExport(format, scope, exportRows);
   };
 
+  const pageSize = 100;
+  const pageIndex = Math.min(
+    page,
+    Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
+  );
   const pct = progressPercent(progress);
   const hasRows = filtered.length > 0;
 
@@ -181,7 +191,10 @@ export function Results({
           className="results__search"
           placeholder="搜索 Key 或原文…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
           aria-label="搜索 Key 或原文"
         />
 
@@ -195,6 +208,21 @@ export function Results({
           </button>
         ) : null}
 
+        <select
+          aria-label="语言"
+          value={languages.includes(language) ? language : ""}
+          onChange={(event) => {
+            setLanguage(event.target.value);
+            setPage(0);
+          }}
+        >
+          <option value="">全部语言</option>
+          {languages.map((lang) => (
+            <option key={lang} value={lang}>
+              {lang}
+            </option>
+          ))}
+        </select>
         <div className="results__export-group" role="group" aria-label="导出">
           <button
             type="button"
@@ -274,6 +302,25 @@ export function Results({
             : "无匹配项"}
       </p>
 
+      {filtered.length > pageSize && (
+        <div className="actions">
+          <button
+            disabled={pageIndex === 0}
+            onClick={() => setPage(pageIndex - 1)}
+          >
+            上一页
+          </button>
+          <span>
+            {pageIndex + 1} / {Math.ceil(filtered.length / pageSize)}
+          </span>
+          <button
+            disabled={(pageIndex + 1) * pageSize >= filtered.length}
+            onClick={() => setPage(pageIndex + 1)}
+          >
+            下一页
+          </button>
+        </div>
+      )}
       <div className="results__table-wrap">
         {hasRows ? (
           <table className="results__table">
@@ -290,48 +337,50 @@ export function Results({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => {
-                const id = detailId(row.key, row.source);
-                const isOpen = expanded.has(id);
-                return (
-                  <tr key={id}>
-                    <td className="results__key">{row.key}</td>
-                    <td className="results__source">{row.source}</td>
-                    {languages.map((lang) => {
-                      const text = row.byLanguage.get(lang);
-                      return (
-                        <td key={lang}>
-                          {text !== undefined ? (
-                            text
-                          ) : (
-                            <span className="results__unknown">unknown</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td>
-                      <button
-                        type="button"
-                        className="results__detail-toggle"
-                        aria-expanded={isOpen}
-                        onClick={() => toggleDetail(id)}
-                      >
-                        {isOpen ? "收起" : "查看"}
-                      </button>
-                      {isOpen ? (
-                        <dl className="results__detail">
-                          <dt>Key</dt>
-                          <dd>{row.key}</dd>
-                          <dt>原文</dt>
-                          <dd>{row.referenceText || "—"}</dd>
-                          <dt>来源</dt>
-                          <dd>{row.source}</dd>
-                        </dl>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
+              {filtered
+                .slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+                .map((row) => {
+                  const id = detailId(row.key, row.source);
+                  const isOpen = expanded.has(id);
+                  return (
+                    <tr key={id}>
+                      <td className="results__key">{row.key}</td>
+                      <td className="results__source">{row.source}</td>
+                      {languages.map((lang) => {
+                        const text = row.byLanguage.get(lang);
+                        return (
+                          <td key={lang}>
+                            {text !== undefined ? (
+                              text
+                            ) : (
+                              <span className="results__unknown">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        <button
+                          type="button"
+                          className="results__detail-toggle"
+                          aria-expanded={isOpen}
+                          onClick={() => toggleDetail(id)}
+                        >
+                          {isOpen ? "收起" : "查看"}
+                        </button>
+                        {isOpen ? (
+                          <dl className="results__detail">
+                            <dt>Key</dt>
+                            <dd>{row.key}</dd>
+                            <dt>原文</dt>
+                            <dd>{row.referenceText || "—"}</dd>
+                            <dt>来源</dt>
+                            <dd>{row.source}</dd>
+                          </dl>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         ) : (
