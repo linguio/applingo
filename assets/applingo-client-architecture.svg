@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="186" viewBox="0 0 900 186" role="img" aria-labelledby="title description">
+  <title id="title">AppLingo Desktop Architecture</title>
+  <desc id="description">Wails hosts the React interface in a desktop window and connects it to Go application services.</desc>
+
+  <!-- AppLingo README diagrams use compact horizontal cards, English labels, and matching light and dark palettes. -->
+  <style>
+    .panel { fill: #f4f7fc; stroke: #c9d4e7; }
+    .card { fill: #ffffff; stroke: #c9d4e7; }
+    .arrow { stroke: #4d6b9b; }
+    .label { fill: #435875; }
+    .name { fill: #16243a; }
+    .detail { fill: #435875; }
+
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #111622; stroke: #30394d; }
+      .card { fill: #1b2333; stroke: #39465e; }
+      .arrow { stroke: #8fa9d6; }
+      .label { fill: #a8b9d6; }
+      .name { fill: #f3f6fc; }
+      .detail { fill: #b8c6dd; }
+    }
+  </style>
+
+  <rect class="panel" x="1" y="1" width="898" height="184" rx="19" stroke-width="2"/>
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <g class="card" stroke-width="1.5">
+      <rect x="32" y="32" width="248" height="122" rx="12"/>
+      <rect x="326" y="32" width="248" height="122" rx="12"/>
+      <rect x="620" y="32" width="248" height="122" rx="12"/>
+    </g>
+
+    <g class="arrow" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M291 93h24m-7-6 7 6-7 6"/>
+      <path d="M585 93h24m-7-6 7 6-7 6"/>
+    </g>
+
+    <g class="label" font-size="16" font-weight="600">
+      <text x="52" y="63">Frontend</text>
+      <text x="346" y="63">Desktop</text>
+      <text x="640" y="63">Backend</text>
+    </g>
+    <g class="name" font-size="28" font-weight="700">
+      <text x="52" y="100">React</text>
+      <text x="346" y="100">Wails</text>
+      <text x="640" y="100">Go</text>
+    </g>
+    <g class="detail" font-size="18">
+      <text x="52" y="130">TypeScript + Vite</text>
+      <text x="346" y="130">Desktop window</text>
+      <text x="640" y="130">Application services</text>
+    </g>
+  </g>
+</svg>
