@@ -90,8 +90,8 @@ func main() {
 
 		popup := app.Window.NewWithOptions(application.WebviewWindowOptions{
 			URL:             "/?view=tray",
-			Width:           112,
-			Height:          94,
+			Width:           120,
+			Height:          36,
 			Hidden:          true,
 			Frameless:       true,
 			DisableResize:   true,
@@ -103,10 +103,6 @@ func main() {
 				HiddenOnTaskbar:                   true,
 				DisableFramelessWindowDecorations: true,
 			},
-		})
-		app.Event.On("tray:open", func(_ *application.CustomEvent) {
-			popup.Hide()
-			showWindow()
 		})
 		app.Event.On("tray:quit", func(_ *application.CustomEvent) { app.Quit() })
 
