@@ -21,6 +21,8 @@ var windowsIcon []byte
 
 var positionTrayPopupAtCursor = func(*application.WebviewWindow) bool { return false }
 
+var listenForUpgradeExit = func(func(), func() bool) {}
+
 func main() {
 	icon := appIcon
 	if runtime.GOOS == "windows" {
@@ -122,6 +124,7 @@ func main() {
 	}
 
 	close(windowReady)
+	listenForUpgradeExit(app.Quit, service.ScanRunning)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

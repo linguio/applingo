@@ -107,6 +107,12 @@ func (s *Service) ScanStatus(id int) (Status, error) {
 	return Status{}, errors.New("scan not found")
 }
 
+func (s *Service) ScanRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current.State == "running"
+}
+
 func (s *Service) CancelScan(id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
