@@ -19,6 +19,8 @@ var appIcon []byte
 //go:embed assets/applingo-windows.ico
 var windowsIcon []byte
 
+var positionTrayPopupAtCursor = func(*application.WebviewWindow) bool { return false }
+
 func main() {
 	icon := appIcon
 	if runtime.GOOS == "windows" {
@@ -41,10 +43,30 @@ func main() {
 				AddFilter(format, "*."+format).PromptForSingleSelection()
 		},
 	})
+	showWindow := func() {
+		window.Show()
+		if window.IsMinimised() {
+			window.UnMinimise()
+		}
+		window.Focus()
+	}
+
+	windowReady := make(chan struct{})
+	var singleInstance *application.SingleInstanceOptions
+	if runtime.GOOS == "windows" {
+		singleInstance = &application.SingleInstanceOptions{
+			UniqueID: "com.applingo.desktop",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				<-windowReady
+				showWindow()
+			},
+		}
+	}
 	app = application.New(application.Options{
-		Name:     "AppLingo",
-		Icon:     icon,
-		Services: []application.Service{application.NewService(service)},
+		Name:           "AppLingo",
+		Icon:           icon,
+		SingleInstance: singleInstance,
+		Services:       []application.Service{application.NewService(service)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(frontend),
 		},
@@ -66,24 +88,44 @@ func main() {
 			window.Hide()
 		})
 
-		showWindow := func() {
-			window.Show()
-			if window.IsMinimised() {
-				window.UnMinimise()
-			}
-			window.Focus()
-		}
-
-		menu := app.NewMenu()
-		menu.Add("打开 AppLingo").OnClick(func(_ *application.Context) { showWindow() })
-		menu.Add("退出 AppLingo").OnClick(func(_ *application.Context) { app.Quit() })
+		popup := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			URL:             "/?view=tray",
+			Width:           112,
+			Height:          94,
+			Hidden:          true,
+			Frameless:       true,
+			DisableResize:   true,
+			AlwaysOnTop:     true,
+			HideOnFocusLost: true,
+			HideOnEscape:    true,
+			BackgroundType:  application.BackgroundTypeTransparent,
+			Windows: application.WindowsWindow{
+				HiddenOnTaskbar:                   true,
+				DisableFramelessWindowDecorations: true,
+			},
+		})
+		app.Event.On("tray:open", func(_ *application.CustomEvent) {
+			popup.Hide()
+			showWindow()
+		})
+		app.Event.On("tray:quit", func(_ *application.CustomEvent) { app.Quit() })
 
 		tray := app.SystemTray.New()
 		tray.SetIcon(icon).SetDarkModeIcon(icon)
 		tray.SetTooltip("AppLingo")
-		tray.SetMenu(menu)
 		tray.OnClick(showWindow)
+		tray.OnRightClick(func() {
+			if !positionTrayPopupAtCursor(popup) {
+				if err := tray.PositionWindow(popup, 4); err != nil {
+					log.Printf("position tray menu: %v", err)
+					return
+				}
+			}
+			popup.Show().Focus()
+		})
 	}
+
+	close(windowReady)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

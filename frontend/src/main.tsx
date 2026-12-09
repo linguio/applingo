@@ -11,6 +11,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { desktop, type App, type Status } from "./desktop";
+import { TrayMenu } from "./TrayMenu";
 import "./style.css";
 
 const emptyProgress = { filesDone: 0, filesTotal: 0, rowsFound: 0 };
@@ -258,4 +259,6 @@ function AppLingo() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<AppLingo />);
+const isTrayMenu = new URLSearchParams(window.location.search).get("view") === "tray";
+document.documentElement.toggleAttribute("data-tray-window", isTrayMenu);
+createRoot(document.getElementById("root")!).render(isTrayMenu ? <TrayMenu /> : <AppLingo />);
