@@ -3,6 +3,7 @@
 !include "LogicLib.nsh"
 !include "MUI2.nsh"
 !include "nsDialogs.nsh"
+!include "FileFunc.nsh"
 !define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\AppLingo"
 !define WebViewKey "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -75,6 +76,15 @@ Function BrowseInstallDirectory
   nsDialogs::SelectFolderDialog "选择 AppLingo 安装目录" "$1"
   Pop $0
   ${If} $0 != error
+    ${GetFileName} "$0" $1
+    ${If} $1 != "AppLingo"
+      StrCpy $1 "$0" 1 -1
+      ${If} $1 == "\"
+        StrCpy $0 "$0AppLingo"
+      ${Else}
+        StrCpy $0 "$0\AppLingo"
+      ${EndIf}
+    ${EndIf}
     ${NSD_SetText} $DirectoryInput $0
   ${EndIf}
 FunctionEnd
