@@ -128,7 +128,8 @@ tryReplace:
     ${EndIf}
   ${EndIf}
   MessageBox MB_ICONSTOP "请从托盘退出 AppLingo 后再升级。如果正在扫描，请先完成或取消扫描。" /SD IDOK
-  Abort
+  SetErrorLevel 1
+  Quit
 checkWebView:
   SetRegView 32
   ReadRegStr $0 HKLM "${WebViewKey}" "pv"
@@ -143,10 +144,13 @@ checkWebView:
   ${AndIf} $1 == ""
     InitPluginsDir
     File /oname=$PLUGINSDIR\WebView2Setup.exe "${WEBVIEW}"
+    ClearErrors
     ExecWait '"$PLUGINSDIR\WebView2Setup.exe" /silent /install' $2
-    ${If} $2 != 0
-      MessageBox MB_ICONSTOP "Microsoft Edge WebView2 安装失败。"
-      Abort
+    ${If} ${Errors}
+    ${OrIf} $2 != 0
+      MessageBox MB_ICONSTOP "Microsoft Edge WebView2 安装失败。" /SD IDOK
+      SetErrorLevel 1
+      Quit
     ${EndIf}
   ${EndIf}
   SetOutPath "$INSTDIR"
