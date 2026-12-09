@@ -28,3 +28,11 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 go run .
 ```
+
+To build the Windows GUI executable with the embedded AppLingo icon:
+
+```powershell
+& ./build/windows/build.ps1
+```
+
+Open `bin/AppLingo.exe`. Launching it again restores the existing window.
