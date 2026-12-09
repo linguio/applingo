@@ -16,16 +16,22 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       changed: ${{ steps.version.outputs.changed }}
     steps:
-      - name: Initialize Git object format
+      - name: Check out exact release commit
         shell: bash
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
         run: |
-          if [[ ${#GITHUB_SHA} -eq 64 && ! -d .git ]]; then
-            git init --object-format=sha256 .
-            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          fi
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+          set -euo pipefail
+          format=sha1
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then format=sha256; fi
+          git init --object-format="$format" .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --tags origin '+refs/heads/main:refs/remotes/origin/main' "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
       - name: Read release version
         id: version
         env:
@@ -106,16 +112,22 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.package.outputs.version }}
     steps:
-      - name: Initialize Git object format
+      - name: Check out exact release commit
         shell: bash
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
         run: |
-          if [[ ${#GITHUB_SHA} -eq 64 && ! -d .git ]]; then
-            git init --object-format=sha256 .
-            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          fi
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+          set -euo pipefail
+          format=sha1
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then format=sha256; fi
+          git init --object-format="$format" .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 -w 0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --tags origin '+refs/heads/main:refs/remotes/origin/main' "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: windows-installer
