@@ -41,8 +41,6 @@ Function .onInit
     Abort
   ${EndIf}
   SetShellVarContext current
-  StrCpy $CreateDesktop 0
-  IfFileExists "$DESKTOP\AppLingo.lnk" 0 +2
   StrCpy $CreateDesktop 1
   SetRegView 32
   ReadRegStr $ExistingInstall HKCU "${UninstallKey}" "InstallLocation"
@@ -58,21 +56,13 @@ Function ShowInstallOptions
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${If} $ExistingInstall == ""
-    ${NSD_CreateLabel} 0 0 100% 12u "安装目录"
-  ${Else}
-    ${NSD_CreateLabel} 0 0 100% 12u "升级将沿用以下安装目录"
-  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 12u "安装目录"
   Pop $0
   ${NSD_CreateText} 0 16u 75% 13u "$INSTDIR"
   Pop $DirectoryInput
-  ${If} $ExistingInstall == ""
-    ${NSD_CreateButton} 77% 15u 23% 15u "浏览…"
-    Pop $0
-    ${NSD_OnClick} $0 BrowseInstallDirectory
-  ${Else}
-    EnableWindow $DirectoryInput 0
-  ${EndIf}
+  ${NSD_CreateButton} 77% 15u 23% 15u "浏览…"
+  Pop $0
+  ${NSD_OnClick} $0 BrowseInstallDirectory
   ${NSD_CreateCheckbox} 0 42u 100% 12u "创建桌面快捷方式"
   Pop $DesktopOption
   ${NSD_SetState} $DesktopOption $CreateDesktop
@@ -91,46 +81,66 @@ FunctionEnd
 
 Function SaveInstallOptions
   ${NSD_GetState} $DesktopOption $CreateDesktop
-  ${If} $ExistingInstall == ""
-    ${NSD_GetText} $DirectoryInput $0
-    StrCpy $1 $0 2 1
-    ${If} $1 != ":\"
-      MessageBox MB_ICONSTOP "请选择有效的本地安装目录。"
-      Abort
-    ${EndIf}
-    StrCpy $INSTDIR $0
+  ${NSD_GetText} $DirectoryInput $0
+  StrCpy $1 $0 2 1
+  ${If} $1 != ":\"
+    MessageBox MB_ICONSTOP "请选择有效的本地安装目录。"
+    Abort
   ${EndIf}
+  GetFullPathName $INSTDIR "$0\."
+FunctionEnd
+
+!macro WaitForAppExit Directory
+  IfFileExists "${Directory}\AppLingo.exe" 0 done
+  ClearErrors
+  FileOpen $0 "${Directory}\AppLingo.exe" a
+  ${IfNot} ${Errors}
+    FileClose $0
+    Goto done
+  ${EndIf}
+  System::Call 'kernel32::OpenEventW(i 2, i 0, w "Local\AppLingo.UpgradeExit") p.r0'
+  ${If} $0 != 0
+    System::Call 'kernel32::SetEvent(p r0)'
+    System::Call 'kernel32::CloseHandle(p r0)'
+    StrCpy $3 40
+retry:
+    Sleep 250
+    ClearErrors
+    FileOpen $0 "${Directory}\AppLingo.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      Goto done
+    ${EndIf}
+    IntOp $3 $3 - 1
+    ${If} $3 > 0
+      Goto retry
+    ${EndIf}
+  ${EndIf}
+  MessageBox MB_ICONSTOP "AppLingo 尚未退出。请先完成或取消扫描，再从托盘退出后重试。" /SD IDOK
+  SetErrorLevel 1
+  Quit
+done:
+!macroend
+
+Function WaitForInstalledApp
+  !insertmacro WaitForAppExit $ExistingInstall
+FunctionEnd
+
+Function un.WaitForInstalledApp
+  !insertmacro WaitForAppExit $INSTDIR
 FunctionEnd
 
 Section "AppLingo"
-  IfFileExists "$INSTDIR\AppLingo.exe" 0 checkWebView
-  StrCpy $3 0
-tryReplace:
-  ClearErrors
-  FileOpen $0 "$INSTDIR\AppLingo.exe" a
-  ${IfNot} ${Errors}
-    FileClose $0
-    Goto checkWebView
+  ${If} $ExistingInstall != ""
+    GetFullPathName $ExistingInstall "$ExistingInstall\."
+    Call WaitForInstalledApp
   ${EndIf}
-  ${If} $3 == 0
-    System::Call 'kernel32::OpenEventW(i 2, i 0, w "Local\AppLingo.UpgradeExit") p.r0'
-    ${If} $0 != 0
-      System::Call 'kernel32::SetEvent(p r0)'
-      System::Call 'kernel32::CloseHandle(p r0)'
-      StrCpy $3 40
-    ${EndIf}
+  ${If} $ExistingInstall != $INSTDIR
+    IfFileExists "$INSTDIR\AppLingo.exe" 0 +4
+    MessageBox MB_ICONSTOP "所选目录已有 AppLingo.exe。请选择其他目录。" /SD IDOK
+    SetErrorLevel 1
+    Quit
   ${EndIf}
-  ${If} $3 > 0
-    IntOp $3 $3 - 1
-    ${If} $3 > 0
-      Sleep 250
-      Goto tryReplace
-    ${EndIf}
-  ${EndIf}
-  MessageBox MB_ICONSTOP "请从托盘退出 AppLingo 后再升级。如果正在扫描，请先完成或取消扫描。" /SD IDOK
-  SetErrorLevel 1
-  Quit
-checkWebView:
   SetRegView 32
   ReadRegStr $0 HKLM "${WebViewKey}" "pv"
   ReadRegStr $1 HKCU "${WebViewKey}" "pv"
@@ -154,21 +164,36 @@ checkWebView:
     ${EndIf}
   ${EndIf}
   SetOutPath "$INSTDIR"
+  ClearErrors
   File "..\..\bin\AppLingo.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "无法写入安装目录。请检查目录权限和可用空间。" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   CreateShortCut "$SMPROGRAMS\AppLingo.lnk" "$INSTDIR\AppLingo.exe"
   ${If} $CreateDesktop == 1
     CreateShortCut "$DESKTOP\AppLingo.lnk" "$INSTDIR\AppLingo.exe"
+  ${Else}
+    Delete "$DESKTOP\AppLingo.lnk"
   ${EndIf}
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "AppLingo"
   WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UninstallKey}" "DisplayIcon" "$INSTDIR\AppLingo.exe"
   WriteRegStr HKCU "${UninstallKey}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  ${If} $ExistingInstall != ""
+  ${AndIf} $ExistingInstall != $INSTDIR
+    Delete "$ExistingInstall\AppLingo.exe"
+    Delete "$ExistingInstall\Uninstall.exe"
+    RMDir "$ExistingInstall"
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  Call un.WaitForInstalledApp
   ClearErrors
   Delete "$INSTDIR\AppLingo.exe"
   ${If} ${Errors}
