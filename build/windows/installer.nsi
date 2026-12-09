@@ -87,7 +87,13 @@ Function SaveInstallOptions
     MessageBox MB_ICONSTOP "请选择有效的本地安装目录。"
     Abort
   ${EndIf}
-  GetFullPathName $INSTDIR "$0\."
+  System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r2, p 0) i .r3'
+  ${If} $3 == 0
+  ${OrIf} $3 >= ${NSIS_MAX_STRLEN}
+    MessageBox MB_ICONSTOP "无法识别所选安装目录。"
+    Abort
+  ${EndIf}
+  StrCpy $INSTDIR $2
 FunctionEnd
 
 !macro WaitForAppExit Directory
@@ -163,7 +169,13 @@ Section "AppLingo"
       Quit
     ${EndIf}
   ${EndIf}
+  ClearErrors
   SetOutPath "$INSTDIR"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "无法创建或打开安装目录：$INSTDIR" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   ClearErrors
   File "..\..\bin\AppLingo.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
