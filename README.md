@@ -39,4 +39,6 @@ Open `bin/AppLingo.exe`. Launching it again restores the existing window.
 
 ### Windows Releases
 
-Update `VERSION` on `main` to build an unsigned Windows x64 installer and SHA-256 checksum. GitHub Actions prepares a draft release with notes generated from the commit history. Test the installer before publishing the draft.
+To build the same installer locally, run `./build/windows/package.ps1`. The installer and its checksum are written to `bin/release/`.
+
+Update `VERSION` on `main` to build an unsigned Windows x64 installer and SHA-256 checksum. GitHub Actions prepares a draft release. Test the installer before publishing the draft.
