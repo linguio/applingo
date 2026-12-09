@@ -1,0 +1,147 @@
+name: Windows release draft
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changed: ${{ steps.version.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read release version
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          $version = (Get-Content -Raw VERSION).Trim()
+          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Invalid version: $version" }
+          $previous = ''
+          if ($env:BEFORE -and $env:BEFORE -notmatch '^0+$') {
+            git cat-file -e "${env:BEFORE}:VERSION" 2>$null
+            if ($LASTEXITCODE -eq 0) { $previous = (git show "${env:BEFORE}:VERSION").Trim() }
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "changed=$($version -ne $previous)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+          exit 0
+      - uses: actions/setup-go@v5
+        if: steps.version.outputs.changed == 'true'
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.changed == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build and test
+        if: steps.version.outputs.changed == 'true'
+        run: |
+          ./build/windows/build.ps1
+          go test ./...
+          if ($LASTEXITCODE) { throw 'Go tests failed' }
+      - name: Create Windows installer
+        if: steps.version.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          }
+          $out = (New-Item -ItemType Directory -Force release).FullName
+          $name = "AppLingo-$env:VERSION-windows-x64-setup.exe"
+          $bootstrapper = Join-Path $env:RUNNER_TEMP 'WebView2Setup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper
+          Push-Location build/windows
+          try {
+            & $nsis "/DVERSION=$env:VERSION" "/DOUTPUT=$out\$name" "/DWEBVIEW=$bootstrapper" installer.nsi
+            if ($LASTEXITCODE) { throw 'NSIS packaging failed' }
+          } finally {
+            Pop-Location
+          }
+          $installer = Join-Path $out $name
+          $info = (Get-Item $installer).VersionInfo
+          if ($info.FileVersion -ne $env:VERSION) { throw 'Installer version mismatch' }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii "$installer.sha256"
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.changed == 'true'
+        with:
+          name: windows-installer
+          path: release/
+          if-no-files-found: error
+
+  draft:
+    if: needs.package.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.package.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release
+      - name: Create or complete release draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if release=$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null); then
+            if [[ $(jq -r .isDraft <<<"$release") != true ]]; then
+              echo "Release $tag is already published."
+              exit 0
+            fi
+            if [[ $(jq -r .targetCommitish <<<"$release") != "$GITHUB_SHA" ]]; then
+              echo "Existing draft targets a different commit."
+              exit 1
+            fi
+            gh release upload "$tag" release/* --clobber
+            exit 0
+          fi
+          if git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null; then
+            [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$GITHUB_SHA" ]] || exit 1
+          fi
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$tag" "$GITHUB_SHA" 2>/dev/null || true)
+          name="AppLingo-$VERSION-windows-x64-setup.exe"
+          {
+            if [[ -n "$previous" ]]; then
+              printf '### 更新内容\n\n'
+              changes=$(git log --no-merges --format='%s' "$previous..$GITHUB_SHA")
+              for entry in 'feat:新增' 'fix:修复' 'build|chore:其他变化'; do
+                kind=${entry%:*}
+                heading=${entry#*:}
+                items=$(sed -nE "s/^($kind)(\([^)]*\))?!?: /- /p" <<<"$changes")
+                if [[ -n "$items" ]]; then
+                  printf '#### %s\n\n%s\n\n' "$heading" "$items"
+                fi
+              done
+              printf '\n[完整变更](%s/%s/compare/%s...%s)\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$tag"
+            else
+              printf 'AppLingo 首个 Windows x64 版本，支持扫描应用资源、查看三语对照并导出 CSV 或 JSONL。\n\n'
+            fi
+            printf '### 下载与安装\n\n'
+            printf '下载并双击 `%s`，安装后从开始菜单打开 **AppLingo**。\n\n' "$name"
+            printf '`%s.sha256` 用于校验下载文件。此版本尚未签名。\n' "$name"
+          } > release-notes.md
+          gh release create "$tag" release/* --draft --target "$GITHUB_SHA" --title "AppLingo $tag" --notes-file release-notes.md

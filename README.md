@@ -36,3 +36,7 @@ To build the Windows GUI executable with the embedded AppLingo icon:
 ```
 
 Open `bin/AppLingo.exe`. Launching it again restores the existing window.
+
+### Windows Releases
+
+Update `VERSION` on `main` to build an unsigned Windows x64 installer and SHA-256 checksum. GitHub Actions prepares a draft release with notes generated from the commit history. Test the installer before publishing the draft.
