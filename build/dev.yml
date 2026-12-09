@@ -1,0 +1,23 @@
+dev_mode:
+  root_path: .
+  debounce: 500
+  ignore:
+    dir:
+      - .git
+      - .idea
+      - bin
+      - frontend
+    watched_extension:
+      - "*.go"
+    git_ignore: true
+  executes:
+    - cmd: npm --prefix frontend run dev
+      type: background
+      readiness:
+        tcp: "127.0.0.1:9245"
+        timeout: "60s"
+    - cmd: go build -o bin/AppLingo-dev.exe .
+      type: blocking
+    - command: ["bin/AppLingo-dev.exe"]
+      type: primary
+      exit_policy: shutdown
