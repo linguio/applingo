@@ -11,7 +11,7 @@ Windows / macOS 双端，**Rust + Tauri 2 + React/TypeScript**。目标为快捷
 `窗口 → 本地识别 → 原位标注（0.3.0） → ACP AI 翻译（0.4.0）`
 
 - **当前进度（0.3.0）**：已落地双击 Alt / Option 定位当前活动窗口、Google 四色双层常驻流光描边、本地整窗 OCR（Windows WGC + `OcrEngine` / macOS ScreenCaptureKit + Vision）、透明穿透原位标注与 Esc / 滚屏 / 窗口变更即时清除（Windows 实机已验收，macOS 待实机复核）。
-- **下一版本（0.4.0，规划中）**：接入用户自行授权的 ACP AI Agent，按文字块 ID 替换为整窗上下文译文；0.5.0 规划发音与词库。
+- **下一版本（0.4.0，规划中）**：冷雾深浅主题、Material 3 Expressive 自绘 UI、冰雾极光环绕流彩；ACP AI 整窗语境翻译仍为独立计划，另行定稿。0.5.0 规划发音与词库。
 - **历史基线（0.1.x / 0.2.0）**：0.2.0 桌面应用壳与 0.1.6 Go/Wails 提取器均保留于 Git 历史及 `docs/` 归档。
 
 ## 开发与打包
@@ -25,4 +25,4 @@ npm run tauri build                              # 桌面发布打包
 
 ## 文档
 
-[文档中心](docs/README.md) · [产品总纲](docs/product/overview.md) · [技术架构](docs/architecture/overview.md) · [0.3.0 路线图](docs/roadmap/0.3.0.md) · [0.2.0 路线图](docs/roadmap/0.2.0.md) · [工程规范](docs/engineering/workflow.md) · [Agent 总纲](AGENTS.md)
+[文档中心](docs/README.md) · [产品总纲](docs/product/overview.md) · [技术架构](docs/architecture/overview.md) · [0.4.0 路线图](docs/roadmap/0.4.0.md) · [视觉与交互规范](docs/product/design-system.md) · [0.3.0 路线图](docs/roadmap/0.3.0.md) · [0.2.0 路线图](docs/roadmap/0.2.0.md) · [工程规范](docs/engineering/workflow.md) · [Agent 总纲](AGENTS.md)

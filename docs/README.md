@@ -1,6 +1,12 @@
 # AppLingo 文档中心
 
-> 0.3.0（Rust + Tauri 2 + React，Windows / macOS）：整窗识别、Google 四色常驻流光与原位标注已收口（Windows 实机已验收，macOS 待 CI 与实机复核）；0.4.0 计划接入 ACP AI 翻译；0.1.6 Go/Wails 保留于 Git 历史。
+> 0.3.0（Rust + Tauri 2 + React，Windows / macOS）：整窗识别、Google 四色常驻流光与原位标注已收口（Windows 实机已验收，macOS 待 CI 与实机复核）；0.4.0 冷雾设计体系已定型（尚未实施），ACP AI 翻译另行定稿；0.1.6 Go/Wails 保留于 Git 历史。
+
+## 0.4.0 文档
+
+- [0.4.0 路线图](roadmap/0.4.0.md)（规划中）
+- [设计体系与整窗流彩升级 SPEC](spec/2026-12-25-applingo-v04-design-system.md)（已定型）
+- [视觉与交互规范](product/design-system.md)（含定稿素材）
 
 ## 0.3.0 文档
 
