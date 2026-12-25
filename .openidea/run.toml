@@ -1,0 +1,20 @@
+[[configurations]]
+id = "applingo:dev"
+name = "AppLingo: Dev"
+kind = "npm"
+command = "npm"
+args = ["run", "tauri", "dev"]
+
+[[configurations]]
+id = "applingo:build"
+name = "AppLingo: Build"
+kind = "npm"
+command = "npm"
+args = ["run", "tauri", "build"]
+
+[[configurations]]
+id = "applingo:test"
+name = "AppLingo: Rust Test"
+kind = "cargo"
+command = "cargo"
+args = ["test", "--manifest-path", "src-tauri/Cargo.toml"]

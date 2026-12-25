@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "AppLingo 主窗口仅调用应用自身的运行信息命令",
+  "windows": ["main"],
+  "permissions": []
+}

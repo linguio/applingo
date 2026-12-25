@@ -1,0 +1,138 @@
+use serde::Serialize;
+use std::env::consts::{ARCH, OS};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, WindowEvent,
+};
+
+const APP_NAME: &str = "AppLingo";
+const MAIN_WINDOW: &str = "main";
+const SHOW: &str = "show";
+const QUIT: &str = "quit";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    name: &'static str,
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+}
+
+#[tauri::command]
+fn get_app_info() -> AppInfo {
+    AppInfo {
+        name: APP_NAME,
+        version: env!("CARGO_PKG_VERSION"),
+        os: OS,
+        arch: ARCH,
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let result = window
+            .show()
+            .and_then(|_| window.unminimize())
+            .and_then(|_| window.set_focus());
+        if let Err(error) = result {
+            eprintln!("无法恢复主窗口: {error}");
+        }
+    }
+}
+
+fn should_restore(button: MouseButton, state: MouseButtonState) -> bool {
+    button == MouseButton::Left && state == MouseButtonState::Up
+}
+
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, SHOW, "显示主窗口", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT, "退出 AppLingo", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+
+    TrayIconBuilder::new()
+        .icon(tauri::include_image!("icons/32x32.png"))
+        .tooltip(APP_NAME)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            SHOW => show_main_window(app),
+            QUIT => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button,
+                button_state,
+                ..
+            } = event
+            {
+                if should_restore(button, button_state) {
+                    show_main_window(tray.app_handle());
+                }
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_main_window(app);
+        }))
+        .invoke_handler(tauri::generate_handler![get_app_info])
+        .setup(|app| {
+            create_tray(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == MAIN_WINDOW {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Err(error) = window.hide() {
+                        eprintln!("无法隐藏主窗口: {error}");
+                    }
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("AppLingo 启动失败")
+        .run(|_app, _event| {
+            // macOS 从程序坞重新打开时，恢复已隐藏的主窗口。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window(_app);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn app_info_matches_bundle_and_runtime() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            serde_json::to_value(get_app_info()).unwrap(),
+            json!({
+                "name": config["productName"],
+                "version": config["version"],
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH
+            })
+        );
+    }
+
+    #[test]
+    fn only_left_button_release_restores_window() {
+        assert!(should_restore(MouseButton::Left, MouseButtonState::Up));
+        assert!(!should_restore(MouseButton::Left, MouseButtonState::Down));
+        assert!(!should_restore(MouseButton::Right, MouseButtonState::Up));
+        assert!(!should_restore(MouseButton::Middle, MouseButtonState::Up));
+    }
+}
