@@ -13,7 +13,13 @@
 
 统一的目录、文件命名、正文结构、状态和归档规则见 [project-docs Skill](../../.agents/skills/project-docs/SKILL.md)；本文件只维护当前项目的专属工程与视觉约束。
 
-## AppLingo 工程基线
+## 0.2.0 目标工程基线（讨论中，尚未迁移）
+
+- 技术方向：Rust Core + Tauri + React/TypeScript。Windows / macOS 的系统采集、OCR、无障碍、覆盖层、热键、发音分别封装；共享业务状态、ACP、文本映射与缓存。
+- 先做双端最小原型再建立 Cargo、Tauri 及 CI 验收命令。此阶段不得声称 Rust 已实现，也不改 VERSION 或既有发布工作流。实际构建与测试命令以迁移落地后更新的本文件为准。
+- [0.2.0 讨论 SPEC](../spec/2026-12-25-applingo-v02-desktop-translation.md) · [技术架构](../architecture/overview.md)。
+
+## 0.1.x 当前可运行历史基线
 
 - 当前真实实现为 0.1.6：Go 1.26、Wails 3、Cobra、React 19 / TypeScript / Vite、Windows WebView2；`main.go` 为桌面入口，`cmd/applingo/` 为 CLI，`internal/service/` 为业务服务，`frontend/` 为前端。
 - Windows 构建与安装按 [README](../../README.md) 和 `build/windows/` 脚本：前端 `npm --prefix frontend ci`、`npm --prefix frontend run build`；Go 按受影响包执行测试，必要时 `go test ./...`；桌面构建用 `./build/windows/build.ps1`，安装包用 `./build/windows/package.ps1`。先确认平台、工具链和现有脚本后执行。

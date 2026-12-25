@@ -1,24 +1,26 @@
 # AppLingo 文档中心
 
-> 0.1.x 历史收口 · 当前构建 0.1.6 · Windows 本地语言资源提取工具。
+> 0.2.0 桌面沉浸式英语 · 讨论中。目标 Rust + Tauri + React，Windows / macOS；当前运行代码仍为 0.1.6 Go/Wails。
 
-## 产品与架构
+## 0.2.0 当前讨论
 
 - [产品总纲](product/overview.md)
-- [技术架构总览](architecture/overview.md)
-- [0.1.0 里程碑路线图](roadmap/0.1.0.md)
+- [目标技术架构](architecture/overview.md)
+- [0.2.0 路线图](roadmap/0.2.0.md)
+- [整窗 AI 翻译与原位标注 SPEC](spec/2026-12-25-applingo-v02-desktop-translation.md)（讨论中）
 
 ## 工程协作
 
-- [工程协作及文档规范](engineering/workflow.md)
+- [项目工程规范](engineering/workflow.md)
 - [通用文档 Skill](../.agents/skills/project-docs/SKILL.md)
 - [Agent 总纲](../AGENTS.md)
 - [项目 README](../README.md)
 
-## 历史资料
+## 0.1.x 历史资料
 
-- [Windows 首版设计与验收证据](superpowers/specs/2026-12-08-applingo-windows-v1-design.md)
+- [0.1.0 历史里程碑](roadmap/0.1.0.md)（构建 0.1.6）
+- [Windows 首版设计与验收记录](superpowers/specs/2026-12-08-applingo-windows-v1-design.md)
 - [Windows 首版实施计划](superpowers/plans/2026-12-08-applingo-windows-v1.md)
-- [原客户端架构图](../assets/applingo-client-architecture.svg)
+- [Go/Wails 原客户端架构图](../assets/applingo-client-architecture.svg)
 
-以上历史记录和素材保留原路径。里程碑收口不修改构建版本、不重新发布安装包。
+历史资料保留原路径；新需求和实现不得宣称已通过尚未完成的验证。

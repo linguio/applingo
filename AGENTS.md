@@ -1,6 +1,6 @@
 # AppLingo Agent 总纲
 
-**Learn the language of your apps.** 当前稳定基线为 0.1.x Windows 语言资源提取工具（构建版本 0.1.6）；下一阶段的讨论和实现不得冒充现有能力。
+**Learn the language of your apps.** 0.2.0 目标为 Rust + Tauri + React 的 Windows/macOS 桌面沉浸式英语工具，正在讨论；现有可运行代码仍为 0.1.6 Go/Wails。重构按 SPEC 和路线图推进，不得宣称未实现或未验证能力。
 
 ## 先读
 

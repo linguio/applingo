@@ -1,34 +1,35 @@
 # AppLingo 技术架构
 
-> 0.1.x 已实现基线（0.1.6），Windows。
+> 0.2.0 **目标**：Rust + Tauri + React，Windows / macOS。当前代码尚未迁移；0.1.6 的真实 Go/Wails 结构见历史基线及 [原架构图](../../assets/applingo-client-architecture.svg)。
 
-## 技术基线
+## 目标技术基线与职责
 
-Go 1.26、Wails 3、Cobra、React 19 / TypeScript / Vite、Windows WebView2。无独立云端服务。
-
-## 分层与职责
-
-| 路径 | 职责 |
+| 层级 | 职责 |
 |---|---|
-| `main.go` / `frontend/` | Wails 主窗口、托盘、原生对话框及 React 界面 |
-| `cmd/applingo/` | Cobra CLI |
-| `internal/service/discovery/` | Windows 安装应用与资源发现 |
-| `internal/service/pathguard/` | 安全路径校验、只读边界 |
-| `internal/service/extract/` | DataPack v5 解析、语言对齐、进度与诊断 |
-| `internal/service/export/` | CSV / JSONL 导出 |
-| `internal/service/desktop/` | GUI 异步任务、取消和结果管理 |
-| `build/windows/` | Windows 构建与打包 |
+| Tauri / React | 设置、账号授权状态、词库、快捷键说明及外观 |
+| Rust Core | 触发、窗口会话、统一坐标与文本语义、ACP 进程通信、缓存、取消与结果校验 |
+| Windows 平台适配 | 窗口查找、Graphics Capture、UI Automation、系统 OCR、透明覆盖层、系统 TTS |
+| macOS 平台适配 | 窗口查找、ScreenCaptureKit、Accessibility、Vision、透明覆盖层、系统 TTS |
+| 本地数据 | 应用术语、上下文相关翻译缓存、收藏与设置；存储实现待原型后决定 |
+| AI Agent | ACP / Codex 等支持的用户授权连接，整窗语境批量翻译；无自建付费模型服务器 |
+
+## 数据流
 
 ```mermaid
-flowchart TD
- A["Windows 安装记录 / 确认的资源"] --> B["发现 / 路径校验"]
- B --> C["DataPack 提取 / 多语言对齐"]
- C --> D["GUI / CLI"]
- D --> E["CSV / JSONL"]
+flowchart LR
+ A["全局快捷键"] --> B["平台窗口采集与本地识别"]
+ B --> C["Rust 文本块 / 坐标 / 版本"]
+ C --> D["缓存或 ACP"]
+ D --> E["AI 译文 ID 校验"]
+ E --> F["平台原位标注"]
+ F --> G["用户主动发音 / 收藏"]
 ```
 
-[原始架构图](../../assets/applingo-client-architecture.svg) · [工程与验证规范](../engineering/workflow.md)。
+## 约束与验收
 
-## 验证边界
+- UI 坐标由本地检测提供，模型只返回对应 ID 文本；发生滚动、焦点切换、窗口变化时失效检测。
+- 优先窗口级屏幕权限与本地 OCR，避免上传无关屏幕、私密字段和可识别凭据。
+- Tauri 透明穿透先进行双端实际验证；必要时使用平台原生渲染层，不强行把标注绑定于主 WebView。
+- 真实工程目录、Cargo 配置、依赖版本、构建与发布方案在原型后落地并同步工程规范。未迁移前不将目标结构标记为已实现。
 
-首版设计记录了真实 GUI、CLI、Chrome 语言包和 Excel 导出验收。此次收口仅核对仓库代码及文档，不重新执行 Windows 构建或安装验证；未发布新的安装包。
+参阅 [讨论 SPEC](../spec/2026-12-25-applingo-v02-desktop-translation.md) 与 [工程规范](../engineering/workflow.md)。
