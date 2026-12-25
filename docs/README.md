@@ -1,11 +1,11 @@
 # AppLingo 文档中心
 
-> 0.2.0（Rust + Tauri 2 + React，Windows / macOS）：桌面应用壳已收口完结；当前规划 0.3.0 整窗识别与原位标注，ACP AI 翻译留待后续版本；0.1.6 Go/Wails 保留于 Git 历史。
+> 0.3.0（Rust + Tauri 2 + React，Windows / macOS）：整窗识别、Google 四色常驻流光与原位标注已收口（Windows 实机已验收，macOS 待 CI 与实机复核）；0.4.0 计划接入 ACP AI 翻译；0.1.6 Go/Wails 保留于 Git 历史。
 
-## 0.3.0 文档（规划中）
+## 0.3.0 文档
 
-- [0.3.0 路线图](roadmap/0.3.0.md)
-- [整窗识别与原位标注 SPEC](spec/2026-12-25-applingo-v03-window-recognition.md)（已定型）
+- [0.3.0 路线图](roadmap/0.3.0.md)（已完结）
+- [整窗识别与原位标注 SPEC](spec/2026-12-25-applingo-v03-window-recognition.md)（已落地）
 
 ## 0.2.0 文档
 
