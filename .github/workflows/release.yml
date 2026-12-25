@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths: [VERSION]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        default: all
+        options: [all, windows, macos]
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ jobs:
       should_run: ${{ steps.meta.outputs.should_run }}
       create_draft: ${{ steps.meta.outputs.create_draft }}
       version: ${{ steps.meta.outputs.version }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - name: Check out repository (SHA-256 safe)
         shell: bash
@@ -40,8 +47,16 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
+          PLATFORM: ${{ inputs.platform || 'all' }}
         run: |
           set -euo pipefail
+          case "$PLATFORM" in
+            windows) matrix='[{"platform":"windows-x64","os":"windows-latest"}]' ;;
+            macos)   matrix='[{"platform":"macos-aarch64","os":"macos-latest"}]' ;;
+            *)       matrix='[{"platform":"windows-x64","os":"windows-latest"},{"platform":"macos-aarch64","os":"macos-latest"}]' ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
           semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
           tauri_ver=$(jq -r '.version' src-tauri/tauri.conf.json)
           if [[ ! "$tauri_ver" =~ $semver ]]; then
@@ -99,11 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: windows-x64
-            os: windows-latest
-          - platform: macos-aarch64
-            os: macos-latest
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository (SHA-256 safe)
@@ -135,7 +146,7 @@ jobs:
       - name: Check and build frontend
         run: npm run build
       - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml
       - name: Build Tauri bundle
         env:
           CI: true
