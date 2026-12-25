@@ -1,115 +1,171 @@
-name: Windows release draft
+name: Release
 
 on:
   push:
     branches: [main]
-    paths: [VERSION, .github/workflows/release.yml]
+    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  package:
-    runs-on: windows-2025
+  prepare:
+    runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      changed: ${{ steps.version.outputs.changed }}
+      should_run: ${{ steps.meta.outputs.should_run }}
+      create_draft: ${{ steps.meta.outputs.create_draft }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
-      - name: Check out exact release commit
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve build metadata
+        id: meta
         shell: bash
         env:
-          CHECKOUT_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          format=sha1
-          if [[ ${#GITHUB_SHA} -eq 64 ]]; then format=sha256; fi
-          git init --object-format="$format" .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 -w 0)
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git fetch --tags origin '+refs/heads/main:refs/remotes/origin/main' "$GITHUB_SHA"
-          git checkout --detach "$GITHUB_SHA"
-      - name: Read release version
-        id: version
-        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          $version = (Get-Content -Raw VERSION).Trim()
-          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Invalid version: $version" }
-          $previous = ''
-          if ($env:BEFORE -and $env:BEFORE -notmatch '^0+$') {
-            git cat-file -e "${env:BEFORE}:VERSION" 2>$null
-            if ($LASTEXITCODE -eq 0) { $previous = (git show "${env:BEFORE}:VERSION").Trim() }
-          }
-          "version=$version" >> $env:GITHUB_OUTPUT
-          $workflowChanged = $false
-          if ($previous -eq $version -and $env:BEFORE) {
-            $workflowChanged = [bool](git diff --name-only $env:BEFORE HEAD -- .github/workflows/release.yml)
-          }
-          "changed=$($version -ne $previous -or $workflowChanged)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
-          exit 0
-      - uses: actions/setup-go@v5
-        if: steps.version.outputs.changed == 'true'
-        with:
-          go-version-file: go.mod
+          set -euo pipefail
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          tauri_ver=$(jq -r '.version' src-tauri/tauri.conf.json)
+          if [[ ! "$tauri_ver" =~ $semver ]]; then
+            echo "Invalid src-tauri/tauri.conf.json version: $tauri_ver" >&2
+            exit 1
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "version=$tauri_ver" >> "$GITHUB_OUTPUT"
+            if [[ "$REF_NAME" == "refs/heads/main" ]]; then
+              file_ver=$(tr -d '[:space:]' < VERSION)
+              if [[ "$file_ver" != "$tauri_ver" ]]; then
+                echo "VERSION ($file_ver) must match src-tauri/tauri.conf.json ($tauri_ver) on main." >&2
+                exit 1
+              fi
+              echo "create_draft=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "create_draft=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          file_ver=$(tr -d '[:space:]' < VERSION)
+          if [[ ! "$file_ver" =~ $semver ]]; then
+            echo "Invalid VERSION: $file_ver" >&2
+            exit 1
+          fi
+
+          previous=""
+          if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "${BEFORE}:VERSION" 2>/dev/null; then
+            previous=$(git show "${BEFORE}:VERSION" | tr -d '[:space:]')
+          fi
+
+          if [[ "$file_ver" == "$previous" ]]; then
+            echo "VERSION unchanged ($file_ver); skipping release build."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "create_draft=false" >> "$GITHUB_OUTPUT"
+            echo "version=$file_ver" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$file_ver" != "$tauri_ver" ]]; then
+            echo "VERSION ($file_ver) does not match src-tauri/tauri.conf.json ($tauri_ver)." >&2
+            exit 1
+          fi
+
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+          echo "create_draft=true" >> "$GITHUB_OUTPUT"
+          echo "version=$file_ver" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+          - platform: macos-aarch64
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: steps.version.outputs.changed == 'true'
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install NSIS
-        if: steps.version.outputs.changed == 'true'
-        run: choco install nsis --version=3.13 --yes --no-progress --allow-downgrade
-      - name: Build and package Windows installer
-        if: steps.version.outputs.changed == 'true'
-        run: ./build/windows/package.ps1
-      - name: Run Go tests
-        if: steps.version.outputs.changed == 'true'
-        run: go test ./...
-      - uses: actions/upload-artifact@v4
-        if: steps.version.outputs.changed == 'true'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          name: windows-installer
-          path: bin/release/
+          workspaces: src-tauri
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check and build frontend
+        run: npm run build
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build Tauri bundle
+        env:
+          CI: true
+        run: npm run tauri build
+      - name: Collect installers and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p release
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            files=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          else
+            files=(src-tauri/target/release/bundle/dmg/*.dmg)
+          fi
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No installer bundle found for ${RUNNER_OS}." >&2
+            exit 1
+          fi
+          cp "${files[@]}" release/
+          (
+            cd release
+            for f in *; do
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$f" > "$f.sha256"
+              else
+                shasum -a 256 "$f" > "$f.sha256"
+              fi
+            done
+          )
+          ls -la release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: applingo-${{ matrix.platform }}
+          path: release/
           if-no-files-found: error
 
   draft:
-    if: needs.package.outputs.changed == 'true' && github.ref == 'refs/heads/main'
-    needs: package
+    needs: [prepare, build]
+    if: needs.prepare.outputs.create_draft == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: release-${{ needs.package.outputs.version }}
+      group: release-${{ needs.prepare.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.package.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - name: Check out exact release commit
-        shell: bash
-        env:
-          CHECKOUT_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          format=sha1
-          if [[ ${#GITHUB_SHA} -eq 64 ]]; then format=sha256; fi
-          git init --object-format="$format" .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 -w 0)
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git fetch --tags origin '+refs/heads/main:refs/remotes/origin/main' "$GITHUB_SHA"
-          git checkout --detach "$GITHUB_SHA"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: windows-installer
+          pattern: applingo-*
+          merge-multiple: true
           path: release
-      - name: Create or complete release draft
+      - name: Create or update release draft
         shell: bash
         run: |
           set -euo pipefail
@@ -120,7 +176,7 @@ jobs:
               exit 0
             fi
             if [[ $(jq -r .targetCommitish <<<"$release") != "$GITHUB_SHA" ]]; then
-              echo "Existing draft targets a different commit."
+              echo "Existing draft targets a different commit." >&2
               exit 1
             fi
             gh release upload "$tag" release/* --clobber
