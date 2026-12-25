@@ -14,6 +14,7 @@ extern bool al_input(int, uint8_t, uint64_t, bool, int, int);
 extern void al_invalidated(void);
 extern bool al_running(uint64_t);
 extern void al_word(void *, const char *, double, double, double, double);
+extern void al_pixels(void *, uint64_t, const uint8_t *, size_t);
 
 static NSPanel *panel;
 static CFMachPortRef tap;
@@ -144,6 +145,22 @@ bool al_focus(WindowInfo *out) {
     return false;
 }
 
+// 从同一张 SCK 图像生成小型 sRGB 网格，统一色域、像素格式和行距。
+static void sampleImage(CGImageRef image, uint64_t session, void *out) {
+    const size_t side = 256;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!space) return;
+    CGContextRef ctx = CGBitmapContextCreate(NULL, side, side, 8, side * 4, space,
+        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+    CGColorSpaceRelease(space);
+    if (!ctx) return;
+    CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, side, side), image);
+    const uint8_t *pixels = CGBitmapContextGetData(ctx);
+    if (pixels) al_pixels(out, session, pixels, side);
+    CGContextRelease(ctx);
+}
+
 // SCK 只包含一个外部窗口。完成回调持有自己的对象，不捕获 Rust 栈上的输出缓冲。
 int al_recognize(uint64_t session, uint32_t number, uint32_t pid, void *out) {
     @autoreleasepool {
@@ -189,6 +206,7 @@ int al_recognize(uint64_t session, uint32_t number, uint32_t pid, void *out) {
                 CGImageRelease(image);
                 return 2;
             }
+            sampleImage(image, session, out);
             VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
             request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
             request.usesLanguageCorrection = NO;
@@ -215,6 +233,9 @@ int al_recognize(uint64_t session, uint32_t number, uint32_t pid, void *out) {
     }
 }
 
+static void updateMotion(void);
+static void stopSpectrum(void);
+
 bool al_setup(void) {
     panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,1,1)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
@@ -233,11 +254,19 @@ bool al_setup(void) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
             usingBlock:^(NSNotification *note){ al_invalidated(); }];
     }
+    [center addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            updateMotion();
+            [CATransaction commit];
+        }];
     return panel != nil;
 }
 
 void al_hide(void) {
     [panel orderOut:nil];
+    stopSpectrum();
     panel.contentView.layer.sublayers = nil;
     stopWatching();
     VNRecognizeTextRequest *pending;
@@ -256,7 +285,13 @@ static CGRect localRect(NSDictionary *rect, CGSize size) {
         [rect[@"w"] doubleValue]*size.width, h*size.height);
 }
 
-static CATextLayer *badge(NSString *text, CGRect r, CGFloat font) {
+static NSColor *mist(unsigned rgb) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
+                              green:((rgb >> 8) & 255) / 255.0
+                               blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+static CATextLayer *badge(NSString *text, CGRect r, CGFloat font, BOOL dark) {
     CATextLayer *layer = [CATextLayer layer];
     layer.frame = r;
     layer.string = text;
@@ -264,23 +299,56 @@ static CATextLayer *badge(NSString *text, CGRect r, CGFloat font) {
     layer.contentsScale = panel.backingScaleFactor;
     layer.alignmentMode = kCAAlignmentCenter;
     layer.truncationMode = kCATruncationEnd;
-    layer.foregroundColor = NSColor.whiteColor.CGColor;
-    layer.backgroundColor = [NSColor colorWithRed:0.05 green:0.15 blue:0.22 alpha:0.88].CGColor;
-    layer.cornerRadius = 4;
+    layer.foregroundColor = mist(dark ? 0xE5E8F1 : 0x202431).CGColor;
+    layer.backgroundColor = [mist(dark ? 0x202633 : 0xF8F9FF) colorWithAlphaComponent:0.94].CGColor;
+    layer.borderColor = mist(dark ? 0x46516D : 0xB8C1D6).CGColor;
+    layer.borderWidth = 1;
+    layer.cornerRadius = 5;
     layer.masksToBounds = YES;
     return layer;
 }
 
-static NSColor *spectrumColor(unsigned rgb) {
-    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
-                              green:((rgb >> 8) & 255) / 255.0
-                               blue:(rgb & 255) / 255.0 alpha:1];
+static CALayer *highlightBox(CGRect r, CGSize bounds, BOOL dark) {
+    CGRect frame = CGRectIntersection(CGRectInset(r, -2, -1),
+        CGRectMake(0, 0, bounds.width, bounds.height));
+    CALayer *layer = [CALayer layer];
+    layer.frame = frame;
+    layer.cornerRadius = 4;
+    layer.borderWidth = 1.5;
+    layer.borderColor = [mist(dark ? 0xB8C8FF : 0x4A72E0) colorWithAlphaComponent:dark ? 0.82 : 0.78].CGColor;
+    layer.backgroundColor = [mist(dark ? 0xB8C8FF : 0x4A72E0) colorWithAlphaComponent:dark ? 0.12 : 0.10].CGColor;
+    return layer;
+}
+
+typedef struct { double turns, level, speed; } Motion;
+extern Motion al_motion(double activeSeconds);
+
+static CALayer *edge;
+static CFTimeInterval scanStart, settleStart;
+
+static void stopSpectrum(void) {
+    [edge.sublayers.firstObject removeAllAnimations];
+    [edge removeAllAnimations];
+    [edge removeFromSuperlayer];
+    edge = nil;
+    scanStart = settleStart = 0;
+}
+
+static NSArray *aurora(BOOL dark) {
+    NSArray<NSNumber *> *stops = dark
+        ? @[@0x6D93F2, @0xB2A4F5, @0x7FD4E4, @0xD6E5FF, @0x6D93F2]
+        : @[@0x4A72E0, @0x8A7AE0, @0x4BB2C6, @0x8AAEFF, @0x4A72E0];
+    NSMutableArray *colors = [NSMutableArray arrayWithCapacity:stops.count];
+    for (NSNumber *rgb in stops) {
+        [colors addObject:(__bridge id)mist(rgb.unsignedIntValue).CGColor];
+    }
+    return colors;
 }
 
 // 细边和内辉光共享一个旋转色盘，遮罩始终贴合窗口。
-static CALayer *spectrum(CALayer *root) {
-    CALayer *edge = [CALayer layer];
-    edge.name = @"spectrum";
+static void spectrum(CALayer *root) {
+    edge = [CALayer layer];
+    scanStart = CACurrentMediaTime();
     edge.frame = root.bounds;
     edge.cornerRadius = 8;
     edge.masksToBounds = YES;
@@ -292,82 +360,96 @@ static CALayer *spectrum(CALayer *root) {
     gradient.type = kCAGradientLayerConic;
     gradient.startPoint = CGPointMake(0.5,0.5);
     gradient.endPoint = CGPointMake(0.5,1);
-    NSColor *blue = spectrumColor(0x4285F4);
-    gradient.colors = @[(__bridge id)blue.CGColor,
-        (__bridge id)spectrumColor(0x34A853).CGColor,
-        (__bridge id)spectrumColor(0xFBBC05).CGColor,
-        (__bridge id)spectrumColor(0xEA4335).CGColor,
-        (__bridge id)blue.CGColor];
     [edge addSublayer:gradient];
 
     CALayer *mask = [CALayer layer];
     mask.frame = edge.bounds;
     edge.mask = mask;
-    if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
-        CALayer *glow = [CALayer layer];
-        glow.frame = edge.bounds;
-        glow.opacity = 0.38;
-        [mask addSublayer:glow];
-        for (int i = 0; i < 4; i++) {
-            CAGradientLayer *band = [CAGradientLayer layer];
-            BOOL horizontal = i < 2;
-            band.frame = horizontal
-                ? CGRectMake(0, i == 0 ? 0 : size.height - 16, size.width, 16)
-                : CGRectMake(i == 2 ? 0 : size.width - 16, 0, 16, size.height);
-            CGFloat start = i % 2;
-            band.startPoint = horizontal ? CGPointMake(0.5, start) : CGPointMake(start, 0.5);
-            band.endPoint = horizontal ? CGPointMake(0.5, 1-start) : CGPointMake(1-start, 0.5);
-            band.colors = @[(__bridge id)NSColor.whiteColor.CGColor,
-                (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:0.4].CGColor,
-                (__bridge id)NSColor.clearColor.CGColor];
-            band.locations = @[@(3.0/16), @(7.0/16), @1];
-            [glow addSublayer:band];
-        }
-        CABasicAnimation *wave = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-        wave.fromValue = @0;
-        wave.toValue = @(-2 * M_PI);
-        wave.duration = 2.2;
-        wave.repeatCount = HUGE_VALF;
-        [gradient addAnimation:wave forKey:@"sweep"];
+    CALayer *glow = [CALayer layer];
+    glow.frame = edge.bounds;
+    glow.opacity = 0.68;
+    [mask addSublayer:glow];
+    for (int i = 0; i < 4; i++) {
+        CAGradientLayer *band = [CAGradientLayer layer];
+        BOOL horizontal = i < 2;
+        band.frame = horizontal
+            ? CGRectMake(0, i == 0 ? 0 : size.height - 24, size.width, 24)
+            : CGRectMake(i == 2 ? 0 : size.width - 24, 0, 24, size.height);
+        CGFloat start = i % 2;
+        band.startPoint = horizontal ? CGPointMake(0.5, start) : CGPointMake(start, 0.5);
+        band.endPoint = horizontal ? CGPointMake(0.5, 1-start) : CGPointMake(1-start, 0.5);
+        band.colors = @[(__bridge id)NSColor.whiteColor.CGColor,
+            (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:0.56].CGColor,
+            (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:0.18].CGColor,
+            (__bridge id)NSColor.clearColor.CGColor];
+        band.locations = @[@(4.0/24), @(10.0/24), @(17.0/24), @1];
+        [glow addSublayer:band];
     }
     CAShapeLayer *stroke = [CAShapeLayer layer];
     stroke.frame = edge.bounds;
     stroke.contentsScale = panel.backingScaleFactor;
-    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(edge.bounds,1.5,1.5),6.5,6.5,NULL);
+    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(edge.bounds,2,2),6,6,NULL);
     stroke.path = path;
     CGPathRelease(path);
     stroke.fillColor = nil;
     stroke.strokeColor = NSColor.whiteColor.CGColor;
-    stroke.lineWidth = 3;
+    stroke.lineWidth = 4;
     [mask addSublayer:stroke];
     [root addSublayer:edge];
-    return edge;
 }
 
-static void settleSpectrum(CALayer *edge) {
+// 共用同一时间轴。在成功瞬间按扫描经过的时间算出角度，积分段结束后以末速度无限循环。
+static void updateMotion(void) {
+    if (!edge) return;
+    BOOL reduce = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     CALayer *gradient = edge.sublayers.firstObject;
-    if (![gradient animationForKey:@"sweep"]) {
-        edge.opacity = 0.72;
+    [gradient removeAllAnimations];
+    [edge removeAllAnimations];
+    edge.mask.sublayers.firstObject.hidden = reduce;
+    if (reduce) {
+        edge.opacity = 0.8;
+        for (CALayer *layer in panel.contentView.layer.sublayers) [layer removeAnimationForKey:@"reveal"];
         return;
     }
-    if (gradient.speed == 0.5) return;
-    // 保留当前局部时间，切到半速时不跳回起点。
-    CFTimeInterval now = [edge convertTime:CACurrentMediaTime() fromLayer:nil];
-    gradient.timeOffset = [gradient convertTime:now fromLayer:edge];
-    gradient.beginTime = now;
-    gradient.speed = 0.5;
-    CALayer *glow = edge.mask.sublayers.firstObject;
-    CABasicAnimation *dim = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    dim.duration = 0.32;
-    dim.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    dim.fromValue = @(edge.opacity);
-    edge.opacity = 0.72;
-    dim.toValue = @(edge.opacity);
-    [edge addAnimation:dim forKey:@"dim"];
-    dim.fromValue = @(glow.opacity);
-    glow.opacity = 0.24;
-    dim.toValue = @(glow.opacity);
-    [glow addAnimation:dim forKey:@"dim"];
+    Motion motion = al_motion(0);
+    CFTimeInterval start = scanStart;
+    double turns = 0;
+    edge.opacity = 1;
+    if (settleStart > 0) {
+        const double duration = 2.4;
+        double offset = (settleStart - scanStart) * motion.speed;
+        NSMutableArray *angles = [NSMutableArray array], *levels = [NSMutableArray array];
+        for (int i = 0; i <= 78; ++i) {
+            motion = al_motion(duration * i / 78);
+            [angles addObject:@(-2 * M_PI * (offset + motion.turns))];
+            [levels addObject:@(motion.level)];
+        }
+        start = settleStart + duration;
+        turns = offset + motion.turns;
+        edge.opacity = motion.level;
+        if (CACurrentMediaTime() < start) {
+            CAKeyframeAnimation *slow = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+            slow.values = angles;
+            slow.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+            slow.duration = duration;
+            slow.beginTime = [gradient convertTime:settleStart fromLayer:nil];
+            [gradient addAnimation:slow forKey:@"slow"];
+            CAKeyframeAnimation *dim = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            dim.values = levels;
+            dim.timingFunction = slow.timingFunction;
+            dim.duration = duration;
+            dim.beginTime = [edge convertTime:settleStart fromLayer:nil];
+            [edge addAnimation:dim forKey:@"dim"];
+        }
+    }
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.beginTime = [gradient convertTime:start fromLayer:nil];
+    spin.fromValue = @(-2 * M_PI * turns);
+    spin.toValue = @(-2 * M_PI * (turns + 1));
+    spin.duration = 1 / motion.speed;
+    spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    spin.repeatCount = HUGE_VALF;
+    [gradient addAnimation:spin forKey:@"spin"];
 }
 
 void al_present(const WindowInfo *info, const uint8_t *bytes, size_t len) {
@@ -382,34 +464,39 @@ void al_present(const WindowInfo *info, const uint8_t *bytes, size_t len) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     BOOL active = [frame[@"phase"] isEqual:@"Active"];
-    CALayer *edge = nil;
+    BOOL scanning = [frame[@"phase"] isEqual:@"Scanning"];
+    BOOL dark = [frame[@"surfaceTone"] isEqual:@"Dark"];
+    if (!active && !scanning) stopSpectrum();
     for (CALayer *old in [root.sublayers copy]) {
-        if (active && !edge && [old.name isEqualToString:@"spectrum"]) edge = old;
-        else [old removeFromSuperlayer];
+        if (old != edge) [old removeFromSuperlayer];
     }
-    if (!edge && (active || [frame[@"phase"] isEqual:@"Scanning"])) edge = spectrum(root);
-    if (active) settleSpectrum(edge);
+    if (active || scanning) {
+        BOOL created = !edge;
+        if (created) spectrum(root);
+        CAGradientLayer *gradient = (CAGradientLayer *)edge.sublayers.firstObject;
+        gradient.colors = aurora(dark);
+        if (active && !settleStart) settleStart = CACurrentMediaTime();
+        if (created || active) updateMotion();
+    }
     int index = 0;
     for (NSDictionary *label in frame[@"labels"]) {
-        CGRect source = localRect(label[@"source"],bounds.size);
-        CALayer *line = [CALayer layer];
-        line.frame = CGRectMake(source.origin.x,source.origin.y,source.size.width,1);
-        line.backgroundColor = NSColor.systemTealColor.CGColor;
-        [root addSublayer:line];
-        CATextLayer *text = badge(label[@"text"], localRect(label[@"label"],bounds.size), 11);
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @0;
-        fade.toValue = @1;
-        fade.beginTime = CACurrentMediaTime()+0.1+0.016*(index++%8);
-        fade.duration = 0.2;
-        fade.fillMode = kCAFillModeBackwards;
-        [text addAnimation:fade forKey:@"reveal"];
-        [root addSublayer:text];
+        CALayer *box = highlightBox(localRect(label[@"source"], bounds.size), bounds.size,
+            [label[@"tone"] isEqual:@"Dark"]);
+        if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @0;
+            fade.toValue = @1;
+            fade.beginTime = CACurrentMediaTime()+0.08+0.014*(index++%8);
+            fade.duration = 0.18;
+            fade.fillMode = kCAFillModeBackwards;
+            [box addAnimation:fade forKey:@"reveal"];
+        }
+        [root addSublayer:box];
     }
     if ([frame[@"toast"] isKindOfClass:NSString.class]) {
         CGFloat width = MIN(380,bounds.size.width);
         [root addSublayer:badge(frame[@"toast"],CGRectMake((bounds.size.width-width)/2,
-            MAX(0,bounds.size.height-58),width,24),13)];
+            MAX(0,bounds.size.height-58),width,24),13,dark)];
     }
     [CATransaction commit];
     [panel orderFrontRegardless];

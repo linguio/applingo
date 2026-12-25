@@ -4,11 +4,14 @@ import { listen } from "@tauri-apps/api/event";
 import "./overlay.css";
 
 type Rect = { x: number; y: number; w: number; h: number };
+type Tone = "Light" | "Dark";
 export type Frame = {
   sessionId: number;
   phase: "Idle" | "Scanning" | "Active";
-  labels: { id: number; text: string; source: Rect; label: Rect }[];
+  surfaceTone: Tone;
+  labels: { id: number; text: string; source: Rect; label: Rect; tone: Tone }[];
   toast: string | null;
+  toastRect: Rect | null;
 };
 
 function position(r: Rect) {
@@ -36,27 +39,76 @@ export default function Overlay() {
   return <FrameView frame={frame} />;
 }
 
-export function FrameView({ frame }: { frame: Frame }) {
+const FAST = 0.34;
+const SLOW = 0.11;
+const DURATION = 2.4;
+
+// 与 recognition/motion.rs 一致，对速度的 smoothstep 曲线求积分，掉帧也不累积误差。
+function motion(scanSeconds: number, activeSeconds: number) {
+  const u = Math.min(1, activeSeconds / DURATION);
+  const smooth = u * u * (3 - 2 * u);
+  const integral = u * u * u * (1 - 0.5 * u);
+  const turns = FAST * scanSeconds + DURATION * (FAST * u - (FAST - SLOW) * integral)
+    + SLOW * Math.max(0, activeSeconds - DURATION);
+  return { turns, level: 1 - 0.22 * smooth };
+}
+
+function Spectrum({ active }: { active: boolean }) {
   const spectrum = useRef<HTMLDivElement>(null);
+  const activeSince = useRef<number | null>(null);
+
   useLayoutEffect(() => {
-    // 调整当前动画的播放速率，保留扫描结束时的角度。
-    for (const animation of spectrum.current?.getAnimations() ?? []) {
-      if (animation instanceof CSSAnimation && animation.animationName === "sweep") {
-        animation.updatePlaybackRate(frame.phase === "Active" ? 0.5 : 1);
+    activeSince.current = active ? performance.now() : null;
+  }, [active]);
+
+  useLayoutEffect(() => {
+    const element = spectrum.current!;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const start = performance.now();
+    let request = 0;
+
+    function draw(now: number) {
+      const end = Math.max(start, Math.min(now, activeSince.current ?? now));
+      const { turns, level } = motion((end - start) / 1000, Math.max(0, now - end) / 1000);
+      element.style.setProperty("--spectrum-angle", turns + "turn");
+      element.style.setProperty("--spectrum-level", String(level));
+      request = requestAnimationFrame(draw);
+    }
+
+    function update() {
+      cancelAnimationFrame(request);
+      if (reduce.matches) {
+        element.style.setProperty("--spectrum-level", "0.8");
+      } else {
+        draw(performance.now());
       }
     }
-  }, [frame.phase, frame.sessionId]);
+    update();
+    reduce.addEventListener("change", update);
+    return () => {
+      cancelAnimationFrame(request);
+      reduce.removeEventListener("change", update);
+    };
+  }, []);
+
+  return <div ref={spectrum} className="spectrum" aria-hidden="true" />;
+}
+
+export function FrameView({ frame }: { frame: Frame }) {
+  const active = frame.phase === "Active" && frame.labels.length > 0;
 
   return (
-    <div className="overlay" key={frame.sessionId} data-phase={frame.phase}>
-      {frame.phase !== "Idle" && <div ref={spectrum} className="spectrum" aria-hidden="true" />}
-      {frame.labels.map(({ id, text, label, source }, index) => (
-        <div className="annotation" key={id} style={{ animationDelay: (index % 8) * 16 + 100 + "ms" }}>
-          <i style={position(source)} />
-          <span style={position(label)}>{text}</span>
-        </div>
+    <div className="overlay" key={frame.sessionId} data-tone={frame.surfaceTone}>
+      {(frame.phase === "Scanning" || active) && <Spectrum active={active} />}
+      {active && frame.labels.map(({ id, source, tone }, index) => (
+        <span className="annotation" key={id} data-tone={tone} aria-hidden="true"
+          style={{ ...position(source), animationDelay: (index % 8) * 14 + 80 + "ms" }} />
       ))}
-      {frame.toast && <div className="notice" role="status">{frame.toast}</div>}
+      {frame.toast && (
+        <div className="notice" role="status" style={frame.toastRect ? position(frame.toastRect) : undefined}>
+          {frame.toast}
+        </div>
+      )}
     </div>
   );
 }

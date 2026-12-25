@@ -29,8 +29,10 @@ impl Target {
 pub struct Frame {
     pub session_id: u64,
     pub phase: Phase,
+    pub surface_tone: Tone,
     pub labels: Vec<Label>,
     pub toast: Option<String>,
+    pub toast_rect: Option<Rect>,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -60,6 +62,7 @@ struct State {
     keys: Taps,
     status: Status,
     target: Option<Target>,
+    surface_tone: Tone,
     native_ready: bool,
 }
 
@@ -166,6 +169,7 @@ pub fn input(event: Input) -> bool {
         let window = platform::foreground();
         let mut s = state();
         s.target = None;
+        s.surface_tone = Tone::default();
         let id = s.session.start(window);
         drop(s);
         on_main(move || begin(id, window));
@@ -211,12 +215,14 @@ fn fail(id: u64, message: &str) {
         return;
     }
     let target = s.target;
+    let surface_tone = s.surface_tone;
     drop(s);
     platform::render(
         app(),
         target,
         Frame {
             session_id: id,
+            surface_tone,
             toast: Some(message.into()),
             ..Default::default()
         },
@@ -230,6 +236,32 @@ fn fail(id: u64, message: &str) {
 
 pub fn scanning(id: u64) -> bool {
     current(id, Phase::Scanning)
+}
+
+// 首帧到达后即可校正扫描描边，不等待 OCR，也不重启当前动画。
+pub fn scan_tone(id: u64, tone: Tone) {
+    if tone == Tone::default() {
+        return;
+    }
+    on_main(move || {
+        let mut s = state();
+        if s.session.id != id || s.session.phase != Phase::Scanning {
+            return;
+        }
+        s.surface_tone = tone;
+        let target = s.target;
+        drop(s);
+        platform::render(
+            app(),
+            target,
+            Frame {
+                session_id: id,
+                phase: Phase::Scanning,
+                surface_tone: tone,
+                ..Default::default()
+            },
+        );
+    });
 }
 
 fn begin(id: u64, window: usize) {
@@ -260,12 +292,34 @@ fn begin(id: u64, window: usize) {
     changed();
     thread::spawn(move || {
         let start = Instant::now();
-        let result = platform::recognize(id, target).map(|words| {
-            layout(
-                words,
-                target.width as f64 / target.scale,
-                target.height as f64 / target.scale,
-            )
+        let result = platform::recognize(id, target).map(|Scan { words, tones }| {
+            let width = target.width as f64 / target.scale;
+            let height = target.height as f64 / target.scale;
+            let toast = {
+                let s = state();
+                s.status
+                    .language
+                    .as_ref()
+                    .filter(|_| s.status.fallback)
+                    .map(|tag| format!("未安装英文 OCR，已使用 {tag}"))
+            };
+            let occupied = toast
+                .as_ref()
+                .map(|_| words.iter().map(|v| v.rect).collect::<Vec<_>>());
+            let mut labels = layout(words, width, height);
+            tones.apply(&mut labels);
+            let toast_rect = occupied.and_then(|mut rects| {
+                rects.extend(labels.iter().map(|v| v.label));
+                notice_space(width, height, &rects)
+            });
+            Frame {
+                session_id: id,
+                phase: Phase::Active,
+                surface_tone: tones.surface(),
+                labels,
+                toast: toast.filter(|_| toast_rect.is_some()),
+                toast_rect,
+            }
         });
         if !scanning(id) {
             return;
@@ -285,7 +339,7 @@ pub fn language(tag: Option<String>, fallback: bool) {
     changed();
 }
 
-fn complete(id: u64, target: Target, result: Result<Vec<Label>, &'static str>) {
+fn complete(id: u64, target: Target, result: Result<Frame, &'static str>) {
     if !scanning(id) {
         return;
     }
@@ -298,8 +352,8 @@ fn complete(id: u64, target: Target, result: Result<Vec<Label>, &'static str>) {
         }
         return;
     }
-    let labels = match result {
-        Ok(v) if !v.is_empty() => v,
+    let frame = match result {
+        Ok(frame) if !frame.labels.is_empty() => frame,
         Ok(_) => return fail(id, "未找到可标注的文字"),
         Err(e) => return fail(id, e),
     };
@@ -307,23 +361,8 @@ fn complete(id: u64, target: Target, result: Result<Vec<Label>, &'static str>) {
     if !s.session.finish(id, target.window) {
         return;
     }
-    let toast = s
-        .status
-        .language
-        .as_ref()
-        .filter(|_| s.status.fallback)
-        .map(|tag| format!("未安装英文 OCR，已使用 {tag}"));
     drop(s);
-    platform::render(
-        app(),
-        Some(target),
-        Frame {
-            session_id: id,
-            phase: Phase::Active,
-            labels,
-            toast,
-        },
-    );
+    platform::render(app(), Some(target), frame);
     changed();
 }
 
@@ -394,6 +433,7 @@ mod tests {
         let frame = Frame {
             session_id: 42,
             phase: Phase::Active,
+            surface_tone: Tone::Dark,
             labels: layout(
                 vec![Word {
                     text: "Open".into(),
@@ -403,10 +443,13 @@ mod tests {
                 200.,
             ),
             toast: None,
+            toast_rect: None,
         };
         let payload = serde_json::to_value(frame).unwrap();
         assert_eq!(payload["sessionId"], 42);
         assert_eq!(payload["phase"], "Active");
+        assert_eq!(payload["surfaceTone"], "Dark");
+        assert_eq!(payload["labels"][0]["tone"], "Light");
         assert_eq!(payload["labels"][0]["source"]["x"], 0.1);
         assert_eq!(payload["labels"][0]["text"], "Open");
     }

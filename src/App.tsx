@@ -1,27 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { BookAudio, Bot, Info, Keyboard, Layers, Monitor } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import logo from "./assets/app-icon.png";
+import { Appearance } from "./components/Appearance";
+import { BrandLogo, Icon, WindowIllustration } from "./components/Icon";
 
-type AppInfo = {
-  name: string;
-  version: string;
-  os: string;
-  arch: string;
-};
-
-const modules = [
-  { name: "全局快捷键", icon: Keyboard },
-  { name: "透明覆盖层", icon: Layers },
-  { name: "ACP AI Agent", icon: Bot },
-  { name: "系统发音与词库", icon: BookAudio },
-];
-
+type AppInfo = { name: string; version: string; os: string; arch: string };
 const platforms: Record<string, string> = { windows: "Windows", macos: "macOS" };
-
 const permissions = { screen: "屏幕录制", accessibility: "辅助功能", input: "输入监控" };
+type Permission = keyof typeof permissions;
 type Runtime = {
   phase: "Idle" | "Scanning" | "Active";
   shortcut: boolean;
@@ -29,9 +15,9 @@ type Runtime = {
   ocrChecked: boolean;
   language: string | null;
   fallback: boolean;
-  permissions: Record<keyof typeof permissions, boolean>;
+  permissions: Record<Permission, boolean>;
 };
-const phases = { Idle: "就绪", Scanning: "识别中", Active: "标注中" };
+const phases = { Idle: "就绪", Scanning: "识别中", Active: "框选中" };
 
 export default function App() {
   const [info, setInfo] = useState<AppInfo>();
@@ -51,93 +37,187 @@ export default function App() {
     const refresh = () => {
       const request = ++revision;
       invoke<Runtime>("runtime_status")
-        .then(value => { if (request === revision) setRuntime(value); })
-        .catch(() => setError("无法读取识别服务状态"));
+        .then(value => {
+          if (request === revision) {
+            setRuntime(value);
+            setError("");
+          }
+        })
+        .catch(() => {
+          if (request === revision) {
+            setRuntime(undefined);
+            setError("无法读取识别服务状态");
+          }
+        });
     };
     const subscription = listen("runtime-changed", refresh);
     void subscription.then(refresh);
     window.addEventListener("focus", refresh);
     return () => {
+      ++revision;
       window.removeEventListener("focus", refresh);
       void subscription.then(stop => stop());
     };
   }, []);
 
   const mac = info?.os === "macos";
-  const missing = runtime && mac
-    ? (Object.keys(permissions) as (keyof typeof permissions)[]).filter(key => !runtime.permissions[key])
-    : [];
-  const states = [
-    runtime && (missing.some(k => k !== "screen") ? "需授权" : runtime.shortcut ? "监听中" : "未启动"),
-    runtime && (!runtime.overlay ? "不可用" : !runtime.permissions.screen ? mac ? "需授权" : "不支持捕获" : phases[runtime.phase]),
-  ];
-  const settings = (kind: string) => {
+  const key = mac ? "Option" : "Alt";
+  const permissionKeys = Object.keys(permissions) as Permission[];
+  const missing = mac && runtime ? permissionKeys.filter(k => !runtime.permissions[k]) : [];
+  const blocked = missing.some(k => k !== "screen");
+  const unavailable = Boolean(runtime && (!runtime.overlay || (!mac && !runtime.permissions.screen)));
+  const settings = (kind: Permission | "language") => {
     invoke("open_settings", { kind }).catch(() => setError("请手动打开系统设置"));
   };
 
+  const heroStatus = !runtime
+    ? undefined
+    : unavailable
+      ? { text: "不可用", kind: "error" as const }
+      : missing.length
+        ? { text: "需授权", kind: "warning" as const }
+        : !runtime.shortcut
+          ? { text: "快捷键未启动", kind: "error" as const }
+          : runtime.phase === "Idle"
+            ? { text: "监听中", kind: "success" as const }
+            : { text: phases[runtime.phase], kind: "active" as const };
+
+  const ocrMissing = Boolean(!mac && runtime?.ocrChecked && !runtime.language);
+  const ocrFallback = Boolean(!mac && runtime?.language && runtime.fallback);
+  const barKind: "success" | "warning" | "error" | undefined = !runtime
+    ? undefined
+    : unavailable || !runtime.shortcut || ocrMissing
+      ? "error"
+      : missing.length || ocrFallback
+        ? "warning"
+        : "success";
+
+  const barTitle = !runtime
+    ? "正在检查桌面运行状态…"
+    : unavailable
+      ? "透明覆盖层或采集权限不可用"
+      : blocked
+        ? "需要系统授权以监听全局快捷键"
+        : missing.length
+          ? "需要屏幕录制权限以识别活动窗口"
+          : !runtime.shortcut
+            ? "全局快捷键监听未启动"
+            : ocrMissing
+              ? "缺少本地 OCR 语言包"
+              : "整窗识别与全局快捷键已就绪";
+
+  const barDetail = mac
+    ? (missing.length ? "授权后请重启 AppLingo，使系统权限生效" : "屏幕录制、辅助功能与输入监控均已授权")
+    : runtime?.language
+      ? (runtime.fallback
+        ? `本地 OCR：${runtime.language}（缺少英文语言包，已使用其他可用语言）`
+        : `本地 OCR：${runtime.language}（英文语言包）`)
+      : runtime?.ocrChecked
+        ? "请在 Windows 语言设置中安装至少一个 OCR 语言包"
+        : "正在检测 Windows 本地 OCR 语言包";
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-3xl flex-col justify-center gap-8 px-8 py-8 sm:gap-10">
-      <header className="flex flex-wrap items-center gap-5">
-        <img src={logo} alt="" className="size-20 rounded-[23%] shadow-sm" />
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              {info?.name ?? "AppLingo"}
-            </h1>
-            {info && (
-              <span className="rounded-md border bg-card px-2 py-0.5 font-mono text-xs">
-                v{info.version}
-              </span>
-            )}
-          </div>
-          <p lang="en" className="mt-1 text-muted-foreground">
-            Learn the language of your apps.
-          </p>
+    <main className="shell">
+      <header className="brand">
+        <BrandLogo />
+        <div className="brand-copy">
+          <h1>{info?.name ?? "AppLingo"}</h1>
+          <p lang="en">Learn the language of your apps.</p>
         </div>
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
-          <Monitor size={16} aria-hidden />
-          {info ? `${platforms[info.os] ?? info.os} · ${info.arch}` : status}
-        </p>
+        {info && <span className="version-pill">v{info.version}</span>}
+        <Appearance />
       </header>
 
-      <section aria-labelledby="modules">
-        <h2 id="modules" className="mb-4 text-sm font-semibold">功能模块</h2>
-        <ul className="grid gap-3 min-[600px]:grid-cols-2">
-          {modules.map(({ name, icon: Icon }, index) => (
-            <li key={name}>
-              <Card className="flex-row items-center gap-3 px-4 py-5">
-                <span className="rounded-lg bg-muted p-2.5">
-                  <Icon size={20} strokeWidth={1.75} aria-hidden />
+      <section className="bento" aria-label="核心能力">
+        <article className="hero" aria-labelledby="hero-title">
+          <div className="hero-top">
+            <div className="hero-meta">
+              <p className="eyebrow" lang="en">01 / WINDOW RECOGNITION</p>
+              {heroStatus && (
+                <span className="hero-badge" data-kind={heroStatus.kind} role="status">
+                  {heroStatus.text}
                 </span>
-                <span className="text-sm font-medium">{name}</span>
-                <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className={`size-1.5 rounded-full ${["监听中", "就绪", "识别中", "标注中"].includes(states[index] ?? "") ? "bg-teal-500" : "bg-current opacity-60"}`} />
-                  {index < 2 ? states[index] ?? "—" : "待接入"}
-                </span>
-              </Card>
-            </li>
-          ))}
-        </ul>
-        {runtime && (
-          <div className="mt-5 space-y-2 text-sm text-muted-foreground" aria-live="polite">
-            <p>切换到目标窗口，轻按两次 <kbd className="rounded border bg-card px-1.5 text-foreground">{mac ? "Option" : "Alt"}</kbd> 识别原文，再按两次或按 Esc 清除。</p>
-            {mac && (missing.length ? (
-              <p>请在系统设置中允许下列权限后重新启动 AppLingo。
-                {missing.map(key => <button type="button" className="ml-2 underline" key={key} onClick={() => settings(key)}>{permissions[key]}</button>)}
-              </p>
-            ) : <p>屏幕录制、辅助功能和输入监控均已授权。</p>)}
-            {!mac && <p>本地 OCR · {runtime.language ?? (runtime.ocrChecked ? "请安装 OCR 语言包" : "正在检测语言包…")}
-              {runtime.fallback && "（缺少英文包，已回退）"}
-              <button type="button" className="ml-3 underline" onClick={() => settings("language")}>语言设置</button>
-            </p>}
+              )}
+            </div>
+            <h2 id="hero-title">让每个窗口<br />成为英语课堂。</h2>
+            <p className="hero-sub">只识别当前活动的应用窗口。</p>
           </div>
-        )}
-        {error && <p role="alert">{error}</p>}
+
+          <div className="hero-foot">
+            <div className="shortcut-block">
+              <div className="keys">
+                <kbd>{key}</kbd>
+                <span className="times">× 2</span>
+              </div>
+              <p className="shortcut-title">双击唤醒</p>
+              <p className="shortcut-hint">Esc 退出 · 冰雾流彩与识别框</p>
+            </div>
+            <WindowIllustration />
+          </div>
+        </article>
+
+        <div className="bento-side">
+          <article className="feature-card lavender">
+            <div className="feature-head">
+              <span className="feature-icon"><Icon name="sparkle" size={20} /></span>
+              <h3>ACP AI Agent</h3>
+            </div>
+            <p>理解整个窗口的语境。</p>
+            <span className="plan-pill">040 规划</span>
+          </article>
+
+          <article className="feature-card mint">
+            <div className="feature-head">
+              <span className="feature-icon"><Icon name="book" size={20} /></span>
+              <h3>发音与词库</h3>
+            </div>
+            <p>在真实场景里积累英语。</p>
+            <span className="plan-pill">050 规划</span>
+          </article>
+        </div>
       </section>
 
-      <footer className="flex items-center gap-2 border-t pt-4 text-sm text-muted-foreground">
-        <Info size={16} className="shrink-0" aria-hidden />
-        关闭窗口后，AppLingo 会在托盘中继续运行。右键点击托盘图标即可退出。
+      <section className="status-bar" aria-live="polite" data-kind={barKind}>
+        <span className="status-dot" data-kind={barKind}>
+          <Icon name={barKind === "success" || !barKind ? "check" : mac ? "shield" : "scan"} size={17} />
+        </span>
+        <div className="status-copy">
+          <h3>{barTitle}</h3>
+          <p>{barDetail}</p>
+        </div>
+        <div className="status-actions">
+          {info?.os === "windows" && (
+            <button type="button" className="link" onClick={() => settings("language")}>
+              语言设置 <Icon name="open" size={15} />
+            </button>
+          )}
+          {mac && (
+            <div className="permission-links">
+              {permissionKeys.map(permission => {
+                const granted = runtime?.permissions[permission];
+                return (
+                  <button key={permission} type="button" className="link" onClick={() => settings(permission)}>
+                    {permissions[permission]}
+                    <span data-kind={runtime && (granted ? "success" : "warning")}>
+                      {runtime ? (granted ? "已授权" : "需授权") : "—"}
+                    </span>
+                    <Icon name="open" size={14} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <span className="platform-pill">
+            {info ? `${platforms[info.os] ?? info.os} · ${info.arch}` : status}
+          </span>
+        </div>
+      </section>
+
+      {error && <p className="alert" role="alert">{error}</p>}
+
+      <footer>
+        <p>关闭窗口后在托盘运行 · 右键点击托盘图标即可退出</p>
+        {info && <span className="tray" role="status">托盘运行</span>}
       </footer>
     </main>
   );

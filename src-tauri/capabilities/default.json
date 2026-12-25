@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "主窗口与覆盖层订阅应用内状态更新",
-  "windows": ["main", "overlay"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+  "capabilities": [
+    {
+      "identifier": "default",
+      "description": "主窗口与覆盖层订阅应用内状态更新",
+      "windows": ["main", "overlay"],
+      "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+    },
+    {
+      "identifier": "main-theme",
+      "description": "仅主窗口可设置原生外观",
+      "windows": ["main"],
+      "permissions": ["core:window:allow-set-theme"]
+    }
+  ]
 }

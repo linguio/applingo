@@ -119,39 +119,47 @@ fn merge_nearby_words_in_reading_order_without_joining_columns() {
     assert_eq!(rows[1].text, "Save");
     assert_ne!(rows[0].id, rows[1].id);
     assert_eq!(rows, layout(words, 400., 200.));
-    assert!(rows[0].label.y > rows[0].source.y + rows[0].source.h);
+    assert_eq!(rows[0].label, rows[0].source);
 }
 
 #[test]
-fn bottom_flips_and_dense_text_is_never_painted_over() {
+fn dense_lines_keep_all_non_overlapping_source_frames() {
     let words = vec![
         word("First", 0., 0., 60.),
         word("Second", 0., 16., 60.),
         word("Last", 365., 185., 35.),
     ];
-    let rows = layout(words.clone(), 400., 200.);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].text, "Last");
-    assert!(rows[1].label.y < rows[1].source.y);
-    assert!(rows[1].label.x + rows[1].label.w <= 1.);
+    let rows = layout(words, 400., 200.);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].text, "First");
+    assert_eq!(rows[1].text, "Second");
+    assert_eq!(rows[2].text, "Last");
     for row in &rows {
-        assert!(words.iter().all(|v| !row.label.intersects(v.rect)));
+        assert_eq!(row.label, row.source);
+        assert!(row.source.x + row.source.w <= 1.);
+        assert!(row.source.y + row.source.h <= 1.);
     }
 }
 
 #[test]
-fn collision_is_two_dimensional_and_bounded() {
+fn overlapping_source_boxes_deduplicate_and_stay_bounded() {
     let rows = layout(
         vec![
-            word("Long label", 0., 0., 15.),
-            word("Next label", 55., 0., 15.),
-            word("Last label", 250., 0., 25.),
+            Word {
+                text: "Upper".into(),
+                rect: Rect::pixels(10., 10., 80., 20., 400., 200.).unwrap(),
+            },
+            Word {
+                text: "Overlap".into(),
+                rect: Rect::pixels(20., 22., 80., 20., 400., 200.).unwrap(),
+            },
+            word("Separate", 250., 10., 50.),
         ],
         400.,
         200.,
     );
     assert_eq!(rows.len(), 2);
-    assert!(!rows[0].label.intersects(rows[1].label));
+    assert!(!rows[0].source.intersects(rows[1].source));
     let many = (0..200)
         .map(|i| Word {
             text: "Item".into(),
@@ -159,4 +167,52 @@ fn collision_is_two_dimensional_and_bounded() {
         })
         .collect();
     assert_eq!(layout(many, 400., 10000.).len(), MAX_LABELS);
+}
+
+#[test]
+fn fallback_notice_avoids_text_and_labels_or_defers_to_main_window() {
+    let top = notice_space(400., 200., &[]).unwrap();
+    let bottom = notice_space(400., 200., &[top]).unwrap();
+    assert!(!top.intersects(bottom));
+    assert!(notice_space(400., 200., &[top, bottom]).is_none());
+    assert!(notice_space(240., 100., &[]).is_none());
+}
+
+#[test]
+fn edge_tone_handles_light_dark_padding_and_invalid_buffers() {
+    for (value, tone) in [(248, Tone::Light), (20, Tone::Dark)] {
+        let mut bytes = vec![255 - value; 32];
+        bytes[..8].fill(value);
+        bytes[16..24].fill(value);
+        let grid = ToneMap::from_bgra(&bytes, 2, 2, 16).unwrap();
+        assert_eq!(grid.surface(), tone);
+    }
+    assert!(ToneMap::from_bgra(&[0; 7], 2, 1, 8).is_none());
+    assert!(ToneMap::from_bgra(&[0; 8], 2, 1, 4).is_none());
+    assert!(ToneMap::from_bgra(&[], 1, 0, 4).is_none());
+}
+
+#[test]
+fn cold_mist_boxes_follow_source_regions_independently_of_edge() {
+    let mut pixels = vec![24; 400 * 200 * 4];
+    // 深色外框，左侧与底部识别框区域为浅色背景，右侧保持深色。
+    for y in (18..36).chain(180..198) {
+        pixels[(y * 400 + 16) * 4..(y * 400 + 96) * 4].fill(240);
+    }
+    let tones = ToneMap::from_bgra(&pixels, 400, 200, 1600).unwrap();
+    let mut labels = layout(
+        vec![
+            word("Left", 20., 20., 50.),
+            word("Right", 250., 20., 50.),
+            word("Bottom", 20., 185., 60.),
+        ],
+        400.,
+        200.,
+    );
+    tones.apply(&mut labels);
+    assert_eq!(tones.surface(), Tone::Dark);
+    assert_eq!(
+        labels.iter().map(|l| l.tone).collect::<Vec<_>>(),
+        [Tone::Light, Tone::Dark, Tone::Light]
+    );
 }

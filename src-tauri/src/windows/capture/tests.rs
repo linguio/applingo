@@ -74,7 +74,10 @@ fn installed_ocr_recognizes_text_and_coordinates() -> Result<()> {
             return Ok(());
         }
         let (engine, tag, fallback) = engine()?;
-        let words = read(&unsafe { sample()? }, engine, || true)?;
+        let bitmap = unsafe { sample()? };
+        let tones = sample_tones(&bitmap)?;
+        assert_eq!(tones.surface(), crate::recognition::Tone::Light);
+        let words = read(&bitmap, engine, || true)?;
         println!("OCR {tag} fallback={fallback}");
         assert_eq!(fallback, !tag.starts_with("en"));
         let mut text = String::new();
@@ -87,7 +90,7 @@ fn installed_ocr_recognizes_text_and_coordinates() -> Result<()> {
         assert!((0.08..0.15).contains(&first.x) && (0.22..0.38).contains(&first.y));
         let labels = crate::recognition::layout(words, 600., 200.);
         assert_eq!(labels.len(), 1);
-        assert!(labels[0].label.y > labels[0].source.y + labels[0].source.h);
+        assert_eq!(labels[0].label, labels[0].source);
         Ok(())
     })();
     unsafe { RoUninitialize() };
@@ -207,6 +210,7 @@ fn capture_own_fixture_window() -> Result<()> {
             );
             let (engine, tag, _) = engine()?;
             println!("Language {tag}");
+            sample_tones(&bitmap)?;
             read(&bitmap, engine, || true)
         })();
         let unchanged = before == GetForegroundWindow();

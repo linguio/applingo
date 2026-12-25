@@ -1,81 +1,87 @@
-body:has(.overlay-root) {
+html[data-overlay], body:has(.overlay-root) {
   background: transparent;
   overflow: hidden;
   pointer-events: none;
   user-select: none;
 }
 
-@property --spectrum-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: true;
-}
-
 .overlay, .spectrum { position: fixed; inset: 0; }
 .spectrum {
-  --colors: #4285F4, #34A853, #FBBC05, #EA4335, #4285F4;
+  --colors: #4a72e0, #8a7ae0, #4bb2c6, #8aaeff, #4a72e0;
   border-radius: 8px;
   overflow: hidden;
-  animation: sweep 2.2s linear infinite;
-  transition: opacity 320ms ease-out;
+  opacity: var(--spectrum-level, 1);
+}
+.overlay[data-tone="Dark"] .spectrum {
+  --colors: #6d93f2, #b2a4f5, #7fd4e4, #d6e5ff, #6d93f2;
 }
 .spectrum::before, .spectrum::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: conic-gradient(from var(--spectrum-angle), var(--colors));
+  background: conic-gradient(from var(--spectrum-angle, 0turn), var(--colors));
 }
-/* 四条渐隐带只向内扩散，窗口中心保持完全透明。 */
+
+/* 仅沿窗口内侧绘制清晰柔光与细边，中心完全透明。 */
 .spectrum::before {
-  --falloff: #000 3px, rgb(0 0 0 / 40%) 7px, transparent 16px;
+  --falloff: #000 4px, rgb(0 0 0 / 56%) 10px, rgb(0 0 0 / 18%) 17px, transparent 24px;
   mask: linear-gradient(to bottom, var(--falloff)),
         linear-gradient(to left, var(--falloff)),
         linear-gradient(to top, var(--falloff)),
         linear-gradient(to right, var(--falloff));
-  opacity: 0.38;
-  transition: opacity 320ms ease-out;
+  opacity: 0.68;
 }
 .spectrum::after {
-  padding: 3px;
+  padding: 4px;
   mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
   mask-composite: exclude;
 }
-[data-phase="Active"] .spectrum { opacity: 0.72; }
-[data-phase="Active"] .spectrum::before { opacity: 0.24; }
-.annotation { animation: reveal 210ms ease-out both; }
-.annotation i, .annotation span { position: absolute; }
-.annotation i { border-bottom: 1px solid #0891b2cc; }
-.annotation span {
-  padding-inline: 5px;
+
+.annotation {
+  position: absolute;
+  box-sizing: border-box;
   border-radius: 4px;
-  background: rgb(14 37 53 / 86%);
-  color: #f0fdfa;
-  font: 500 11px/18px "Segoe UI", system-ui, sans-serif;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  background: rgb(74 114 224 / 10%);
+  outline: 1.5px solid rgb(74 114 224 / 78%);
+  outline-offset: 1px;
+  animation: reveal 180ms ease-out both;
+}
+.annotation[data-tone="Dark"] {
+  background: rgb(184 200 255 / 12%);
+  outline-color: rgb(184 200 255 / 82%);
 }
 .notice {
   position: absolute;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--background) 94%, transparent);
+  box-shadow: inset 0 0 0 1px var(--border);
   top: min(28px, 12%);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   width: max-content;
   max-width: 95%;
-  color: white;
-  background: #102738eb;
-  border: 1px solid #ffffff35;
+  padding: 8px 14px;
   border-radius: 22px;
-  box-shadow: 0 4px 16px #0002;
-  font-size: 13px;
-  padding: 8px 16px;
+  font: 500 13px/20px var(--font-sans);
+  text-align: center;
   animation: notify 1.5s both;
 }
-@keyframes sweep { to { --spectrum-angle: 360deg; } }
+.overlay[data-tone="Dark"] .notice {
+  background: color-mix(in srgb, var(--container) 94%, transparent);
+}
+.notice[style] {
+  right: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 @keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
 @keyframes notify { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .spectrum, .annotation { animation: none; transition: none; }
+  .annotation { animation: none; }
   .spectrum::before { display: none; }
+  .notice { animation: dismiss 1.5s step-end forwards; }
+  @keyframes dismiss { to { visibility: hidden; } }
 }

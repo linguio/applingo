@@ -2,7 +2,7 @@
 mod tests;
 
 use crate::{
-    recognition::{Rect, Word},
+    recognition::{Rect, Scan, ToneMap, Word},
     runtime::{self, Target},
 };
 use std::{
@@ -16,7 +16,7 @@ use windows::{
     Graphics::{
         Capture::*,
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
-        Imaging::SoftwareBitmap,
+        Imaging::{BitmapBufferAccessMode, BitmapPixelFormat, SoftwareBitmap},
     },
     Media::Ocr::OcrEngine,
     Win32::{
@@ -172,7 +172,38 @@ fn read(
     Ok(words)
 }
 
-pub fn recognize(id: u64, target: Target) -> std::result::Result<Vec<Word>, &'static str> {
+fn sample_tones(bitmap: &SoftwareBitmap) -> Result<ToneMap> {
+    if bitmap.BitmapPixelFormat()? != BitmapPixelFormat::Bgra8 {
+        return Err(E_FAIL.into());
+    }
+    let buffer = bitmap.LockBuffer(BitmapBufferAccessMode::Read)?;
+    let plane = buffer.GetPlaneDescription(0)?;
+    let reference = buffer.CreateReference()?;
+    let access: IMemoryBufferByteAccess = reference.cast()?;
+    let mut ptr = std::ptr::null_mut();
+    let mut len = 0;
+    unsafe { access.GetBuffer(&mut ptr, &mut len)? };
+    if ptr.is_null()
+        || plane.StartIndex < 0
+        || plane.StartIndex as u32 >= len
+        || plane.Width <= 0
+        || plane.Height <= 0
+        || plane.Stride <= 0
+    {
+        return Err(E_FAIL.into());
+    }
+    // 只在只读锁和内存引用存活时借用首平面。OCR 开始前释放锁。
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    ToneMap::from_bgra(
+        &bytes[plane.StartIndex as usize..],
+        plane.Width as usize,
+        plane.Height as usize,
+        plane.Stride as usize,
+    )
+    .ok_or_else(|| E_FAIL.into())
+}
+
+pub fn recognize(id: u64, target: Target) -> std::result::Result<Scan, &'static str> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| "无法启动 Windows 识别服务")?;
     let result = (|| {
         let engine = report_language().ok_or("请在 Windows 语言设置中安装 OCR 语言包")?;
@@ -183,7 +214,11 @@ pub fn recognize(id: u64, target: Target) -> std::result::Result<Vec<Word>, &'st
         if !runtime::scanning(id) {
             return Err("已取消");
         }
-        read(&bitmap, engine, || runtime::scanning(id)).map_err(|_| "本地文字识别失败")
+        let tones = sample_tones(&bitmap).unwrap_or_default();
+        runtime::scan_tone(id, tones.surface());
+        let words =
+            read(&bitmap, engine, || runtime::scanning(id)).map_err(|_| "本地文字识别失败")?;
+        Ok(Scan { words, tones })
     })();
     unsafe { RoUninitialize() };
     result

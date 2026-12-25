@@ -1,5 +1,5 @@
 use crate::{
-    recognition::{Rect, Word},
+    recognition::{Rect, Scan, ToneMap, Word},
     runtime::{self, Frame, Input, Permissions, Target},
 };
 use std::ffi::{c_char, c_void, CStr};
@@ -106,13 +106,13 @@ pub fn hide(_: &AppHandle) {
     unsafe { al_hide() }
 }
 
-pub fn recognize(id: u64, t: Target) -> Result<Vec<Word>, &'static str> {
-    let mut words = Vec::new();
+pub fn recognize(id: u64, t: Target) -> Result<Scan, &'static str> {
+    let mut scan = Scan::default();
     if !runtime::scanning(id) {
         return Err("已取消");
     }
-    match unsafe { al_recognize(id, t.window as u32, t.pid, (&raw mut words).cast()) } {
-        0 => Ok(words),
+    match unsafe { al_recognize(id, t.window as u32, t.pid, (&raw mut scan).cast()) } {
+        0 => Ok(scan),
         1 => Err("窗口采集需要 macOS 14 或更高版本"),
         2 => Err("无法采集此窗口，请检查屏幕录制权限"),
         _ => Err("Vision 文字识别失败"),
@@ -140,11 +140,20 @@ extern "C" fn al_running(id: u64) -> bool {
     runtime::scanning(id)
 }
 
-// Vision 同步返回，每个回调都在持有 words 的工作线程上完成。
+// 两个回调都在持有 Scan 的识别线程同步完成，像素指针不跨越回调。
+#[no_mangle]
+unsafe extern "C" fn al_pixels(out: *mut c_void, id: u64, bgra: *const u8, side: usize) {
+    let bytes = std::slice::from_raw_parts(bgra, side * side * 4);
+    if let Some(tones) = ToneMap::from_bgra(bytes, side, side, side * 4) {
+        runtime::scan_tone(id, tones.surface());
+        (*out.cast::<Scan>()).tones = tones;
+    }
+}
+
 #[no_mangle]
 unsafe extern "C" fn al_word(out: *mut c_void, s: *const c_char, x: f64, y: f64, w: f64, h: f64) {
     if let Some(rect) = Rect::vision(x, y, w, h) {
-        (*out.cast::<Vec<Word>>()).push(Word {
+        (*out.cast::<Scan>()).words.push(Word {
             text: CStr::from_ptr(s).to_string_lossy().into_owned(),
             rect,
         });

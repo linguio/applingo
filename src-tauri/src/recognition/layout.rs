@@ -1,6 +1,7 @@
+use super::Tone;
 use serde::Serialize;
 
-pub const MAX_LABELS: usize = 80;
+pub const MAX_LABELS: usize = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Rect {
@@ -61,6 +62,21 @@ pub struct Label {
     pub text: String,
     pub source: Rect,
     pub label: Rect,
+    pub tone: Tone,
+}
+
+// 回退语言提示只占用空白处，连没有生成标注的原文也要避让。
+pub fn notice_space(width: f64, height: f64, occupied: &[Rect]) -> Option<Rect> {
+    if width < 320. || height < 56. {
+        return None;
+    }
+    let w = 288. / width;
+    let h = 36. / height;
+    let xs = [(1. - w) / 2., 1. - w - 12. / width, 12. / width];
+    let ys = [10. / height, 1. - h - 10. / height];
+    ys.into_iter()
+        .flat_map(|y| xs.map(|x| Rect { x, y, w, h }))
+        .find(|candidate| !occupied.iter().any(|r| candidate.intersects(*r)))
 }
 
 fn merge(mut words: Vec<Word>, aspect: f64) -> Vec<Word> {
@@ -94,7 +110,7 @@ fn merge(mut words: Vec<Word>, aspect: f64) -> Vec<Word> {
     lines
 }
 
-// 宽高采用逻辑点，矩形始终归一化。即使某行没有显示浮标也保留原文避让区。
+// 宽高采用逻辑点，矩形始终归一化；当前阶段直接框选识别到的原文区域，不叠加文字浮标。
 pub fn layout(words: Vec<Word>, width: f64, height: f64) -> Vec<Label> {
     if width < 40. || height < 24. {
         return vec![];
@@ -107,37 +123,15 @@ pub fn layout(words: Vec<Word>, width: f64, height: f64) -> Vec<Label> {
             continue;
         }
         let source = word.rect;
-        let w = (14.
-            + text
-                .chars()
-                .map(|c| if c.is_ascii() { 7. } else { 12. })
-                .sum::<f64>())
-        .min(width)
-            / width;
-        let h = 18. / height;
-        let below = source.y + source.h + 3. / height;
-        let y = if below + h > 1. {
-            source.y - h - 3. / height
-        } else {
-            below
-        };
-        let label = Rect {
-            x: source.x.min(1. - w),
-            y,
-            w,
-            h,
-        };
-        if y < 0.
-            || lines.iter().any(|l| label.intersects(l.rect))
-            || result.iter().any(|l| label.intersects(l.label))
-        {
+        if result.iter().any(|l| source.intersects(l.source)) {
             continue;
         }
         result.push(Label {
             id,
             text: text.into(),
             source,
-            label,
+            label: source,
+            tone: Tone::default(),
         });
         if result.len() == MAX_LABELS {
             break;
