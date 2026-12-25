@@ -1,0 +1,152 @@
+use crate::{
+    recognition::{Rect, Word},
+    runtime::{self, Frame, Input, Permissions, Target},
+};
+use std::ffi::{c_char, c_void, CStr};
+use tauri::AppHandle;
+
+// AppKit 只在主线程访问。工作线程仅持有值类型的窗口标识和坐标。
+#[repr(C)]
+#[derive(Default)]
+struct WindowInfo {
+    id: u32,
+    pid: u32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+extern "C" {
+    fn al_permissions() -> u32;
+    fn al_setup() -> bool;
+    fn al_listen() -> bool;
+    fn al_focus(out: *mut WindowInfo) -> bool;
+    fn al_present(info: *const WindowInfo, bytes: *const u8, len: usize);
+    fn al_hide();
+    fn al_recognize(id: u64, window: u32, pid: u32, context: *mut c_void) -> i32;
+}
+
+pub fn setup(_: &AppHandle) -> bool {
+    unsafe { al_setup() }
+}
+pub fn listen() {
+    runtime::listening(unsafe { al_listen() })
+}
+
+pub fn permissions() -> Permissions {
+    let mask = unsafe { al_permissions() };
+    Permissions {
+        screen: mask & 1 != 0,
+        accessibility: mask & 2 != 0,
+        input: mask & 4 != 0,
+    }
+}
+
+pub fn settings(kind: &str) -> Result<(), String> {
+    let page = match kind {
+        "screen" => "ScreenCapture",
+        "accessibility" => "Accessibility",
+        "input" => "ListenEvent",
+        _ => return Err("未知设置".into()),
+    };
+    std::process::Command::new("open")
+        .arg(format!(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_{page}"
+        ))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn focus() -> Option<WindowInfo> {
+    let mut info = WindowInfo::default();
+    unsafe { al_focus(&mut info) }.then_some(info)
+}
+
+pub fn foreground() -> usize {
+    focus().map_or(0, |i| i.id as usize)
+}
+
+pub fn target(window: usize) -> Result<Target, &'static str> {
+    let p = permissions();
+    if !p.screen || !p.accessibility || !p.input {
+        return Err("请在 AppLingo 主窗口查看所需权限");
+    }
+    let i = focus()
+        .filter(|i| i.id != 0 && i.id as usize == window)
+        .ok_or("未找到可识别的前台窗口")?;
+    Ok(Target {
+        window,
+        pid: i.pid,
+        x: i.x,
+        y: i.y,
+        width: i.width,
+        height: i.height,
+        scale: 1.,
+    })
+}
+
+pub fn render(_: &AppHandle, t: Option<Target>, frame: Frame) {
+    let info = t
+        .map(|v| WindowInfo {
+            id: v.window as u32,
+            pid: v.pid,
+            x: v.x,
+            y: v.y,
+            width: v.width,
+            height: v.height,
+        })
+        .unwrap_or_default();
+    if let Ok(json) = serde_json::to_vec(&frame) {
+        unsafe { al_present(&info, json.as_ptr(), json.len()) }
+    }
+}
+pub fn hide(_: &AppHandle) {
+    unsafe { al_hide() }
+}
+
+pub fn recognize(id: u64, t: Target) -> Result<Vec<Word>, &'static str> {
+    let mut words = Vec::new();
+    if !runtime::scanning(id) {
+        return Err("已取消");
+    }
+    match unsafe { al_recognize(id, t.window as u32, t.pid, (&raw mut words).cast()) } {
+        0 => Ok(words),
+        1 => Err("窗口采集需要 macOS 14 或更高版本"),
+        2 => Err("无法采集此窗口，请检查屏幕录制权限"),
+        _ => Err("Vision 文字识别失败"),
+    }
+}
+
+#[no_mangle]
+extern "C" fn al_input(kind: i32, side: u8, time: u64, chord: bool, x: i32, y: i32) -> bool {
+    runtime::input(match kind {
+        1 => Input::Down(side, time, chord),
+        2 => Input::Up(side, time),
+        3 => Input::Escape(true),
+        4 => Input::Escape(false),
+        5 => Input::Scroll,
+        6 => Input::Click(x, y),
+        _ => Input::Other,
+    })
+}
+#[no_mangle]
+extern "C" fn al_invalidated() {
+    runtime::invalidate_if(|_, _| true)
+}
+#[no_mangle]
+extern "C" fn al_running(id: u64) -> bool {
+    runtime::scanning(id)
+}
+
+// Vision 同步返回，每个回调都在持有 words 的工作线程上完成。
+#[no_mangle]
+unsafe extern "C" fn al_word(out: *mut c_void, s: *const c_char, x: f64, y: f64, w: f64, h: f64) {
+    if let Some(rect) = Rect::vision(x, y, w, h) {
+        (*out.cast::<Vec<Word>>()).push(Word {
+            text: CStr::from_ptr(s).to_string_lossy().into_owned(),
+            rect,
+        });
+    }
+}

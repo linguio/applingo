@@ -1,0 +1,81 @@
+body:has(.overlay-root) {
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+@property --spectrum-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: true;
+}
+
+.overlay, .spectrum { position: fixed; inset: 0; }
+.spectrum {
+  --colors: #4285F4, #34A853, #FBBC05, #EA4335, #4285F4;
+  border-radius: 8px;
+  overflow: hidden;
+  animation: sweep 2.2s linear infinite;
+  transition: opacity 320ms ease-out;
+}
+.spectrum::before, .spectrum::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(from var(--spectrum-angle), var(--colors));
+}
+/* 四条渐隐带只向内扩散，窗口中心保持完全透明。 */
+.spectrum::before {
+  --falloff: #000 3px, rgb(0 0 0 / 40%) 7px, transparent 16px;
+  mask: linear-gradient(to bottom, var(--falloff)),
+        linear-gradient(to left, var(--falloff)),
+        linear-gradient(to top, var(--falloff)),
+        linear-gradient(to right, var(--falloff));
+  opacity: 0.38;
+  transition: opacity 320ms ease-out;
+}
+.spectrum::after {
+  padding: 3px;
+  mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  mask-composite: exclude;
+}
+[data-phase="Active"] .spectrum { opacity: 0.72; }
+[data-phase="Active"] .spectrum::before { opacity: 0.24; }
+.annotation { animation: reveal 210ms ease-out both; }
+.annotation i, .annotation span { position: absolute; }
+.annotation i { border-bottom: 1px solid #0891b2cc; }
+.annotation span {
+  padding-inline: 5px;
+  border-radius: 4px;
+  background: rgb(14 37 53 / 86%);
+  color: #f0fdfa;
+  font: 500 11px/18px "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice {
+  position: absolute;
+  top: min(28px, 12%);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95%;
+  color: white;
+  background: #102738eb;
+  border: 1px solid #ffffff35;
+  border-radius: 22px;
+  box-shadow: 0 4px 16px #0002;
+  font-size: 13px;
+  padding: 8px 16px;
+  animation: notify 1.5s both;
+}
+@keyframes sweep { to { --spectrum-angle: 360deg; } }
+@keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes notify { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .spectrum, .annotation { animation: none; transition: none; }
+  .spectrum::before { display: none; }
+}

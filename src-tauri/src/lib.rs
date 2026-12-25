@@ -1,3 +1,11 @@
+#[cfg(target_os = "windows")]
+#[path = "windows/mod.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+mod platform;
+mod recognition;
+mod runtime;
 use serde::Serialize;
 use std::env::consts::{ARCH, OS};
 use tauri::{
@@ -77,14 +85,28 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn overlay_ready(window: tauri::WebviewWindow, id: u64, phase: recognition::Phase) {
+    #[cfg(target_os = "windows")]
+    platform::show(window, id, phase);
+    #[cfg(target_os = "macos")]
+    let _ = (window, id, phase);
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);
         }))
-        .invoke_handler(tauri::generate_handler![get_app_info])
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            runtime::runtime_status,
+            runtime::open_settings,
+            overlay_ready
+        ])
         .setup(|app| {
             create_tray(app.handle())?;
+            runtime::init(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
