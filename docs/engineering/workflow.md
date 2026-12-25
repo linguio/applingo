@@ -11,13 +11,7 @@
 
 ## 文档规范
 
-- `docs/product/`：产品理念、模块、交互与视觉活文档；产品设计素材放 `docs/product/assets/`。
-- `docs/architecture/`：技术分层、数据流、共享底座和存储。
-- `docs/roadmap/`：按版本号组织目标、状态与完成标准。
-- `docs/spec/`：需求与设计，一级平铺 `YYYY-MM-DD-<主题>.md`，状态为讨论中 / 已定型 / 已落地；正文聚焦目标、已定边界、待定项和验收。
-- `docs/issues/`：Bug 与体验问题，一级平铺 `YYYY-MM-DD-<主题>.md`，状态为待排查 / 修复中 / 已解决；记录现象、预期及验证结果。
-- `docs/engineering/`：工程协作、构建、验收和发布约束。
-- `docs/README.md` 为索引。活文档以真实实现为准；设计与历史资产保留。Spec/Issue 落地后同步活文档和索引。superpowers 新设计和计划按上述目录归档，不另建平行目录。
+统一的目录、文件命名、正文结构、状态和归档规则见 [project-docs Skill](../../.agents/skills/project-docs/SKILL.md)；本文件只维护当前项目的专属工程与视觉约束。
 
 ## AppLingo 工程基线
 
