@@ -1,6 +1,6 @@
 # AppLingo 工程规范
 
-> 仅记录项目专属规则；通用提交、文档、Codex 协作流程见 `.agents/skills/`。
+> 仅记录项目专属规则；通用提交、文档、Codex 协作流程由全局 Skills（[linguio/skills](https://github.com/linguio/skills)）提供。
 
 ## 分支与协作
 
