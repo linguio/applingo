@@ -7,7 +7,7 @@
 **Goal:** 在 Windows 从安装记录发现应用，确认资源范围并以 GUI 或 CLI 提取和导出相同的真实应用资源。
 **Architecture:** 根 Wails 入口与 Cobra 命令分别消费共享发现、扫描及导出服务。桌面层负责异步进度、上次结果、原生对话框。
 **Tech Stack:** Go 1.26 单模块、Wails v3.0.0、Cobra、React 19、shadcn/ui、Node 24 LTS 和 WebView2。
-**Spec:** docs/superpowers/specs/2026-12-08-applingo-windows-v1-design.md
+**Spec:** docs/spec/2026-12-08-applingo-windows-v1-design.md
 
 ## Global Constraints
 

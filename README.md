@@ -4,21 +4,24 @@
 
 在常用软件的真实英文环境中学习英语，不必切换为中文界面。
 
-## 0.2.0 · 新方向（讨论中）
+## 0.2.0 · 桌面沉浸式英语
 
-一次快捷键触发完整可见窗口，AI 根据应用上下文批量翻译文字，并在原位置显示双语标注；按需发音，本地积累专业术语。
-
-- Windows / macOS 双端，目标 Rust + Tauri + React。
-- 本地窗口识别、OCR / 无障碍数据与透明覆盖层。
-- ACP 接入已授权的 AI Agent；不要求传统付费 API Key，不承诺无限额度。
-- 用户主动触发、不持续监听、不修改目标应用。
+Windows / macOS 双端，**Rust + Tauri 2 + React/TypeScript**。目标为快捷键触发整窗识别、ACP AI 批量翻译与原位透明双语标注，不持续监听、不修改目标应用。
 
 `窗口 → 本地识别 → ACP AI 翻译 → 坐标匹配 → 桌面标注`
 
-## 当前实现与历史
+- **当前进度（`dev`）**：已落地 `0.2.0-alpha.0` 桌面应用壳（Tauri 2 官方根目录结构、单实例、原生托盘、最小 IPC 与 Windows NSIS 打包）；核心窗口采集、透明覆盖层与 ACP AI 翻译仍在推进。
+- **历史基线（`main`）**：保留 0.1.6 Go/Wails Windows 语言资源提取器及历史验收资料。
 
-当前代码仍为 0.1.6 Go/Wails Windows 语言资源提取器，0.2.0 Rust 架构尚未实现。旧版本代码、设计与验收记录已保留在 main 和 Git 历史。现有版本的运行/打包方式见 [工程规范](docs/engineering/workflow.md)。本轮不修改 VERSION 或发布安装包。
+## 开发与打包
 
-## 文档与协作
+```bash
+npm run build                                    # 前端类型检查与构建
+cargo test --manifest-path src-tauri/Cargo.toml  # Rust 单元测试
+npm run tauri dev                                # 桌面开发运行
+npm run tauri build                              # 桌面发布打包
+```
 
-[文档中心](docs/README.md) · [产品总纲](docs/product/overview.md) · [技术架构](docs/architecture/overview.md) · [0.2.0 路线图](docs/roadmap/0.2.0.md) · [讨论 SPEC](docs/spec/2026-12-25-applingo-v02-desktop-translation.md) · [Agent 总纲](AGENTS.md)
+## 文档
+
+[文档中心](docs/README.md) · [产品总纲](docs/product/overview.md) · [技术架构](docs/architecture/overview.md) · [0.2.0 路线图](docs/roadmap/0.2.0.md) · [工程规范](docs/engineering/workflow.md) · [Agent 总纲](AGENTS.md)
