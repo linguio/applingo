@@ -17,7 +17,7 @@
 
 - 当前真实实现为 0.1.6：Go 1.26、Wails 3、Cobra、React 19 / TypeScript / Vite、Windows WebView2；`main.go` 为桌面入口，`cmd/applingo/` 为 CLI，`internal/service/` 为业务服务，`frontend/` 为前端。
 - Windows 构建与安装按 [README](../../README.md) 和 `build/windows/` 脚本：前端 `npm --prefix frontend ci`、`npm --prefix frontend run build`；Go 按受影响包执行测试，必要时 `go test ./...`；桌面构建用 `./build/windows/build.ps1`，安装包用 `./build/windows/package.ps1`。先确认平台、工具链和现有脚本后执行。
-- Rust / Tauri 是已讨论的重构方向，不是当前已落地架构；待双端透明标注原型通过且真实迁移后，更新本节和构建测试命令。不在 Go 项目提前宣称 Cargo 验收已完成。
+- 0.1.x 作为稳定历史基线归档；后续 Rust / Tauri 重构在 dev 单独立项，当前 Go/Wails 构建规则仍适用于本版本。
 - Codex 通过当前平台实际可用的 CLI 路径启动，Windows 用 PowerShell/终端支持的调用方式，macOS 用本机 Shell；遵循当前 CLI 帮助与用户授权，不写死任何个人安装路径。
-- 窗口捕获、OCR、AI 翻译、原位标注、缓存和发音将单独定型；既有 0.1.x 语言资源提取与验收资料保留，不擅删历史。产品设计与配色以项目自己的设计资产为准，不引入其他项目主题。
+- 0.1.x 语言资源提取与验收资料保留，不擅删历史。产品设计与配色以项目自己的设计资产为准，不引入其他项目主题。
 - 当前版本发布通过 `main` 的 `VERSION` 和 GitHub Actions 生成草稿安装包；测试通过后才发布。日常文档/Skills 不变更 `VERSION` 或触发发布。

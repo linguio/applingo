@@ -1,18 +1,24 @@
 # AppLingo 文档中心
 
-> 当前实现：0.1.6 · Windows 语言资源提取器。桌面沉浸式英语重构方向待详细设计与原型验收，不代表已实现。
+> 0.1.x 历史收口 · 当前构建 0.1.6 · Windows 本地语言资源提取工具。
+
+## 产品与架构
+
+- [产品总纲](product/overview.md)
+- [技术架构总览](architecture/overview.md)
+- [0.1.0 里程碑路线图](roadmap/0.1.0.md)
 
 ## 工程协作
 
-- [工程协作、文档与验收规范](engineering/workflow.md)
-- [通用文档规范](../.agents/skills/project-docs/SKILL.md)：目录、命名、正文结构、状态与归档。
+- [工程协作及文档规范](engineering/workflow.md)
+- [通用文档 Skill](../.agents/skills/project-docs/SKILL.md)
 - [Agent 总纲](../AGENTS.md)
 - [项目 README](../README.md)
 
-## 现有与历史资料
+## 历史资料
 
-- [Windows 首版设计](superpowers/specs/2026-12-08-applingo-windows-v1-design.md)
+- [Windows 首版设计与验收证据](superpowers/specs/2026-12-08-applingo-windows-v1-design.md)
 - [Windows 首版实施计划](superpowers/plans/2026-12-08-applingo-windows-v1.md)
 - [原客户端架构图](../assets/applingo-client-architecture.svg)
 
-已有文档保留原路径，不作为即将重构的实现承诺。新版本的产品、架构、路线图、Spec 与 Issue 按 [通用文档规范](../.agents/skills/project-docs/SKILL.md) 组织。
+以上历史记录和素材保留原路径。里程碑收口不修改构建版本、不重新发布安装包。

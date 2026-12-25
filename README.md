@@ -12,6 +12,12 @@
   从使用到认识，从认识到理解，从理解到无障碍使用。
 </p>
 
+## 0.1.x · 历史收口
+
+AppLingo 首个 Windows 版本是本地应用语言资源提取工具：识别安装应用，选择 Chromium `.pak` 资源，对齐中英日词条，并导出 CSV / JSONL。当前构建版本为 `0.1.6`，0.1.x 阶段以 `v0.1.0` 作为历史里程碑标识（不代表重新发布 0.1.0 安装包）。
+
+[文档中心](docs/README.md) · [产品总纲](docs/product/overview.md) · [技术架构](docs/architecture/overview.md) · [0.1.0 路线图](docs/roadmap/0.1.0.md) · [Agent 总纲](AGENTS.md)
+
 ### Desktop Architecture
 
 <p align="center">

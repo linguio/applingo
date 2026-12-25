@@ -1,6 +1,6 @@
 # AppLingo Agent 总纲
 
-**Learn the language of your apps.** 当前为 Windows 语言资源提取工具；重构目标与真实实现分开维护。
+**Learn the language of your apps.** 当前稳定基线为 0.1.x Windows 语言资源提取工具（构建版本 0.1.6）；下一阶段的讨论和实现不得冒充现有能力。
 
 ## 先读
 

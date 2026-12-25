@@ -1,5 +1,7 @@
 # AppLingo Windows 首版设计
 
+> 历史归档：0.1.x（实际构建 0.1.6）原始设计/计划，保留原文及验收记录。现行版本工作以文档中心与路线图为准。
+
 基线为本地 main 01f4273，隔离分支 tuna。Windows 首版使用 Go 1.26 单模块、Wails v3.0.0、Cobra、React 19、shadcn/ui、Node 24 LTS 和 WebView2。根 main.go 保持托盘入口，关闭窗口时隐藏，托盘可恢复和退出。frontend 无应用内顶栏，提供 Windows 原生窗口和文件对话框。当前窗口读取不在首版范围内。
 
 ## 发现与确认

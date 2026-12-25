@@ -1,5 +1,7 @@
 # AppLingo Windows v1 Implementation Plan
 
+> 历史归档：0.1.x（实际构建 0.1.6）原始设计/计划，保留原文及验收记录。现行版本工作以文档中心与路线图为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
 
 **Goal:** 在 Windows 从安装记录发现应用，确认资源范围并以 GUI 或 CLI 提取和导出相同的真实应用资源。
