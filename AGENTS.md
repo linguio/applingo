@@ -1,6 +1,6 @@
 # AppLingo Agent 总纲
 
-**Learn the language of your apps.** 0.2.0 目标为 Rust + Tauri + React 的 Windows/macOS 桌面沉浸式英语工具：`dev` 分支已落地 `0.2.0-alpha.0` 桌面应用壳，核心翻译与覆盖层能力仍在讨论；`main` 分支保留 0.1.6 Go/Wails 历史稳定基线。重构按 SPEC 和路线图推进，不得宣称未实现或未验证能力。
+**Learn the language of your apps.** 0.2.0 已收口为 Rust + Tauri 2 + React 的 Windows/macOS 桌面应用壳；核心整窗采集、透明覆盖层与 ACP AI 翻译留待后续版本按 SPEC 推进；0.1.6 Go/Wails 历史基线保留于 Git 历史与归档文档。不得宣称未实现或未验证能力。
 
 ## 先读
 

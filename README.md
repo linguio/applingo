@@ -10,8 +10,8 @@ Windows / macOS 双端，**Rust + Tauri 2 + React/TypeScript**。目标为快捷
 
 `窗口 → 本地识别 → ACP AI 翻译 → 坐标匹配 → 桌面标注`
 
-- **当前进度（`dev`）**：已落地 `0.2.0-alpha.0` 桌面应用壳（Tauri 2 官方根目录结构、单实例、原生托盘、最小 IPC 与 Windows NSIS 打包）；核心窗口采集、透明覆盖层与 ACP AI 翻译仍在推进。
-- **历史基线（`main`）**：保留 0.1.6 Go/Wails Windows 语言资源提取器及历史验收资料。
+- **当前进度（0.2.0）**：已收口并落地 Rust + Tauri 2 + React 桌面应用壳（官方根目录结构、单实例、原生托盘、最小 IPC 与 Windows / macOS 双端打包流水线）；核心窗口采集、透明覆盖层与 ACP AI 翻译留待后续版本推进。
+- **历史基线（0.1.x）**：0.1.6 Go/Wails Windows 语言资源提取器保留于 Git 历史及 `docs/` 归档。
 
 ## 开发与打包
 

@@ -1,6 +1,6 @@
 # AppLingo 技术架构
 
-> 0.2.0 **现状**：`dev` 分支已落地 `0.2.0-alpha.0` 的 Rust + Tauri 2 + React 桌面应用壳（单实例、原生托盘、最小 IPC 与 Windows NSIS 打包），以下窗口采集、OCR、覆盖层与 ACP AI 翻译为后续目标架构；0.1.6 的 Go/Wails 历史基线保留在 `main` 及 [原架构图](../../assets/applingo-client-architecture.svg)。
+> **现状**：`0.2.0` 已收口落地 Rust + Tauri 2 + React 桌面应用壳（单实例、原生托盘、最小 IPC 与 Windows / macOS 双端打包流水线），以下窗口采集、OCR、覆盖层与 ACP AI 翻译为后续版本目标架构；0.1.6 的 Go/Wails 历史基线保留于 Git 历史及 [原架构图](../../assets/applingo-client-architecture.svg)。
 
 ## 目标技术基线与职责
 

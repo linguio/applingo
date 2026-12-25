@@ -1,12 +1,12 @@
 # AppLingo 文档中心
 
-> 0.2.0（Rust + Tauri 2 + React，Windows / macOS）：`dev` 已落地 `0.2.0-alpha.0` 桌面壳，核心翻译与覆盖层推进中；`main` 保留 0.1.6 Go/Wails 历史基线。
+> 0.2.0（Rust + Tauri 2 + React，Windows / macOS）：桌面应用壳已收口完结；整窗采集、透明覆盖层与 ACP AI 翻译留待后续版本推进；0.1.6 Go/Wails 保留于 Git 历史。
 
 ## 0.2.0 文档
 
 - [产品总纲](product/overview.md)
 - [技术架构](architecture/overview.md)
-- [0.2.0 路线图](roadmap/0.2.0.md)（进行中）
+- [0.2.0 路线图](roadmap/0.2.0.md)（已完结）
 - [Rust + Tauri + React 桌面应用壳 SPEC](spec/2026-12-25-applingo-v02-tauri-shell.md)（已落地）
 - [整窗 AI 翻译与原位标注 SPEC](spec/2026-12-25-applingo-v02-desktop-translation.md)（讨论中）
 - [0.2.0 桌面壳工程精简与规范收口 Issue](issues/2026-12-25-v02-tauri-shell-cleanup.md)（已解决）

@@ -1,6 +1,6 @@
 # AppLingo 0.2.0 · Rust + Tauri + React 桌面应用壳
 
-> 状态：已落地 · 2026-12-25 · 适用版本：0.2.0-alpha.0 · 关联总览：[整窗 AI 翻译与原位标注 SPEC](2026-12-25-applingo-v02-desktop-translation.md) · [技术架构](../architecture/overview.md)
+> 状态：已落地 · 2026-12-25 · 适用版本：0.2.0 · 关联总览：[整窗 AI 翻译与原位标注 SPEC](2026-12-25-applingo-v02-desktop-translation.md) · [技术架构](../architecture/overview.md)
 
 ## 背景与目标
 
