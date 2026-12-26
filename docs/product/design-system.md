@@ -1,46 +1,45 @@
 # AppLingo 视觉与交互规范
 
-> 0.4.0 已定型的设计方向；0.3.0 仍以现有代码和验收记录为准。适用于后续主窗口、设置、权限引导、覆盖标注与通知。
+> 2026-12-25 第三版视觉方向已确认，Base UI 与 JetBrains Mono 已选定；0.5.0 新设计尚未实施。0.4.0 冷雾版的 Windows 验收及 macOS 待复核结论见 [历史 SPEC](../spec/2026-12-25-applingo-v04-design-system.md)。本文为后续设计的唯一有效规范，不将项目专属规则写入公共 Skill。
 
 ## 设计原则
 
-- 参考 Google [Material 3 Expressive](https://m3.material.io/) 的色彩角色、形状、文字与动效，并结合 [Google AI 视觉语言](https://design.google/library/google-ai-era-visual-identity)；不照搬 Google 品牌，不使用 Google 四色作为产品固定配色。
-- 安静、轻盈、清晰。常态有秩序，AI 工作时有恰当的视觉反馈，不因装饰妨碍原应用阅读和操作。
-- 保留现有黑白 AppLingo Logo（[源文件](../../assets/applingo-windows.svg)），不改图形、颜色或应用图标。
+安静、清亮、克制；常态是易读的工具，AI 工作时才允许更鲜明的色彩与动效。采用成熟规范、复用基础行为，仅设计产品的特色。不要复制 Gemini、GitHub 或 shadcn 的视觉，也不延续四季主题、满屏装饰渐变或过度卡片化。
 
-## 色彩与外观
+- 基础排版、间距、控件尺寸、信息层级、反馈以及空/加载/错误状态参考 [GitHub Primer](https://primer.style/product/getting-started/foundations/) 与 [公开 primitives](https://github.com/primer/primitives)，按桌面工具需求选取必要尺度；非强制引入 Primer 组件库。
+- 色彩与动效参考 [Material 3](https://m3.material.io/) 与 [Gemini AI visual design](https://design.google/library/gemini-ai-visual-design)；键盘、焦点、可访问性语义参考 [WAI-ARIA APG](https://www.w3.org/WAI/ARIA/apg/patterns/)。
+- 普通操作不需要重新发明。基础 HTML 控件优先；复杂弹层、菜单、选择、切换、焦点管理使用 [Base UI](https://base-ui.com/)，薄封装统一样式，不引入 shadcn 或 MUI 整套视觉组件。系统权限、原生菜单和托盘遵循平台原生规范。
 
-只使用「冷雾」一套主题，默认跟随系统，可手动选择浅色或深色；不新增多套配色主题。使用语义 token 统一组件，而非在组件中散落色值。
+## Design Token
 
-| 角色 | 浅色 | 深色 |
-|---|---|---|
-| 主色 | `#5267B8` | `#B8C8FF` |
-| 主色上的文字 | `#FFFFFF` | `#1C2D68` |
-| 背景 | `#F8F9FF` | `#141824` |
-| 容器 | `#EDF0F8` | `#202633` |
-| 强调容器 | `#E0E7FF` | `#29385E` |
-| 主要文字 | `#202431` | `#E5E8F1` |
-| 次要文字 | `#565E72` | `#B4BCCE` |
-| 分隔线/边框 | `#D5DBE8` / `#B8C1D6` | `#343D52` / `#46516D` |
+维护一份语义化 Token 作为唯一来源：明暗表面和前景、主色、交互状态色、边框、字体与字号层级、间距、尺寸、圆角、阴影和动效。使用 Primer 的基础尺度作为起点，避免在页面反复写死数值；精确值在实际组件验证后沉淀为代码 Token，不在文档中重复维护。新配色以 [第三版视觉色板](assets/2026-12-25-google-ai/design-tokens.json) 为初始输入；错误、警告、禁用、选中及焦点按语义补足，不仅依赖色彩区分。
 
-以上为定稿核心色与参考角色；其余状态色、焦点色、容器色阶根据 Material 色彩语义和可读性补齐。成功、失败、警告须清楚区分，不单靠颜色传达。
+默认系统主题，支持本地保存浅色/深色切换。Windows WebView、macOS WebView 和各自必要的原生覆盖层共享语义与色值，平台渲染方式可不同；避免颜色、渐变和动效参数在 CSS、Rust、Objective-C 中分别维护。
 
-## 组件、文字和动效
+英文和数字使用 **JetBrains Mono**，中文以及缺失字形使用操作系统字体回退；关闭代码连字，不内嵌中文字体，字体资源本地随应用分发，保留 [OFL 1.1](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) 与原始版权声明。操作界面优先英文，翻译结果支持中文；界面是否彻底取消已有中文本地化由产品版本范围决定。
 
-- 自绘 UI：保留 React / TypeScript / Tailwind，按本规范封装必要的组件，移除 shadcn/ui 及无用依赖，不引入另一整套 UI 组件库。使用原生语义与键盘行为，保持焦点和可访问性；系统权限、窗口和托盘等原生控件继续交由操作系统。
-- 字体参考 Google Sans Flex，优先合法本地字体及系统回退（中文用系统适配字体）；图标采用 Material Rounded 的简洁几何语言，自绘 SVG，保证语义、视觉重量和圆角一致。不要用过多图标或装饰。
-- 组件形状和组织遵循 Material 3 Expressive：柔和但克制的圆角、层级与留白；状态、选中、悬停与焦点变化自然连续。根据 [Material motion](https://m3.material.io/styles/motion/) 选择空间过渡和视觉效果过渡，避免突兀、闪烁和持续无意义动画。尊重系统减少动态效果设置。
+Logo 保留既有 A、翻译气泡、文与小 A 的几何造型，第三版白底蓝色稿为视觉参考；最终导出的应用/托盘等资产按各平台用途适配，不另造品牌形象。通用操作图标保持一致的 Material Symbols 线性语言，特色标注/流彩/Logo 自绘。
 
-## 冰雾极光 · 窗口标注
+## 组件与反馈
 
-- 流彩沿真实目标窗口完整轮廓连续环绕，雾蓝为主、淡紫及冰青过渡：`#6D8EE3` → `#A69CE6` → `#91C9D4` → `#CEDDFF` → 起始色。亮度、透明度按目标窗口背景适配，与应用自身外观主题独立。
-- 识别时描边明显、环绕流速较快；识别成功后**平滑渐淡、减速**，保持足以辨认的低亮慢速环绕，不抢阅读视觉；不使用呼吸、脉冲、闪烁或反复亮暗。退出/会话失效时立即清除，不能残留到新窗口。
-- 标注自适应目标区域明暗，优先清晰、轻量、原位，不遮挡原文、不抢焦点、不截获正常鼠标。识别失败、权限不足或无文字不显示成功状态，保留真实的轻量反馈。减少动态效果时使用合适的静态描边和直接呈现标注。
-- 具体时间、描边宽度、光晕强度、曲线与布局细节以实机验收确定，草稿不是精确像素或时长规范。
+详见 [Primer 消息规范](https://primer.style/product/ui-patterns/notification-messaging/)，AppLingo 按影响范围选用：
+- 行内反馈：字段错误、权限或功能状态；信息靠近相关操作。
+- 短暂 Toast：成功或无需持续显示的结果；结果已明显时不重复通知。
+- Banner：需要持续关注的错误、权限缺失或功能不可用；提供修复入口。
+- 确认弹窗：仅需明确决定或有不可逆风险时中断操作。
 
-## 设计素材
+消息语义分为信息、成功、警告、错误/不可用。加载、空、失败、禁用和键盘焦点均是完整状态；无悬停依赖，减少动态效果时保持可操作。尽量短句、明确下一步，避免靠颜色表达全部含义。
 
-- [冷雾浅深定稿 SVG](assets/2026-12-25-cold-mist/AppLingo-MistBlue-01.svg) · [PNG 预览](assets/2026-12-25-cold-mist/AppLingo-MistBlue-01.png)（旧版界面只是配色与布局参考，功能及版本状态以真实运行信息为准）。
-- [流彩三方案对照](assets/2026-12-25-cold-mist/AppLingo-Flow-Comparisons.png) · [成功后状态](assets/2026-12-25-cold-mist/AppLingo-Flow-Steady.png) · [环绕流彩动效](assets/2026-12-25-cold-mist/AppLingo-Flow-Motion.mp4)（只采用 03 冰雾极光；呼吸方案已弃用）。
-- [动效草稿生成源](assets/2026-12-25-cold-mist/flow-drafts.py)（仅设计演示，不是应用运行代码）。
-- [0.4.0 设计系统 SPEC](../spec/2026-12-25-applingo-v04-design-system.md)。
+## AppLingo 专属交互
+
+双击 Alt / Option 定位完整活动窗口，流彩沿实际窗口边缘环绕；扫描明显，识别成功后连续渐淡、减速，保持低亮慢速流动，非呼吸、不跳相位、不闪烁。Esc、取消、无有效识别或会话失效立即清除；减少动态效果时用静态描边。目标背景明暗/DPI 与应用主题独立适配。普通界面动效短促、自然、目的明确，约 140–240ms，持续流彩按原型观感及双端实测调校。
+
+现有 OCR 阶段只保留透明原位线框，不覆盖原文字、不拦截鼠标。第三版原型里的点击释义、发音、收藏、双语切换仅是后续学习交互探索，不属于视觉重构需提前实现的功能。具体业务、权限、窗口定位和会话生命周期沿用已定 SPEC。
+
+## 设计素材与维护
+
+- [已确认的第三版交互原型及色板](assets/2026-12-25-google-ai/README.md) · [在线预览](https://applingo-motion-studio.realblossom1024.chatgpt.site/)
+- [冷雾历史素材](assets/2026-12-25-cold-mist/) · [四季历史探索](assets/2026-12-25-four-seasons/README.md)（已取代，不用于新实现）。
+- [设计体系更新 SPEC](../spec/2026-12-26-applingo-ui-foundations.md) · [第三版界面重设计 SPEC](../spec/2026-12-26-applingo-ui-redesign.md)。
+
+后续组件按需封装，以一个组件展示页统一验证浅深、状态、焦点、键盘、长文及动效。主要维护 Token 与必要组件，不抄写上游规范，不做独立重型组件库；双端真实验收且验证可跨项目复用后，再抽取公共 UI 设计 Skill。

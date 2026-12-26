@@ -1,0 +1,141 @@
+{
+  "name": "AppLingo · 四季冬蓝",
+  "status": "design-draft",
+  "brand": {
+    "spring": "#8DB968",
+    "summer": "#2F7D57",
+    "autumn": "#D39D24",
+    "winter": "#607E97"
+  },
+  "themes": {
+    "light": {
+      "primary": "#566E82",
+      "onPrimary": "#FFFFFF",
+      "logoBg": "#FFFFFF",
+      "logoFg": "#607E97",
+      "logoRing": "#D9D9D9",
+      "background": "#F7F4EF",
+      "container": "#EFECE6",
+      "foreground": "#292724",
+      "secondary": "#6C665D",
+      "divider": "#E2DDD4",
+      "border": "#C6C0B5",
+      "focus": "#566E82",
+      "neutral": "#DEDFDD",
+      "success": "#215E3F",
+      "warning": "#78570B",
+      "error": "#A33B31",
+      "hero": {
+        "surface": "#DADEDE",
+        "ink": "#424F59",
+        "detail": "#424F59",
+        "accent": "#566E82",
+        "key": "#EFECE6",
+        "illustration": "#566E82"
+      },
+      "agent": {
+        "surface": "#E3E9D5",
+        "icon": "#D9E3C9",
+        "ink": "#576A43",
+        "detail": "#576A43",
+        "pill": "#EFEFE4"
+      },
+      "learning": {
+        "surface": "#D1DDD2",
+        "icon": "#BFD3C4",
+        "ink": "#2C4F3B",
+        "detail": "#2C4F3B",
+        "pill": "#E7EAE3"
+      },
+      "flow": {
+        "order": [
+          "spring",
+          "summer",
+          "autumn",
+          "winter"
+        ],
+        "stops": [
+          "#739C52",
+          "#2F7D57",
+          "#B18014",
+          "#607E97"
+        ],
+        "annotation": "#526B80",
+        "annotationFillAlpha": 0.1,
+        "annotationStrokeAlpha": 0.78,
+        "noticeBackground": "#F7F4EF",
+        "noticeForeground": "#292724",
+        "noticeBorder": "#C6C0B5"
+      }
+    },
+    "dark": {
+      "primary": "#8FA2B2",
+      "onPrimary": "#141210",
+      "logoBg": "#FFFFFF",
+      "logoFg": "#607E97",
+      "logoRing": "#D9D9D9",
+      "background": "#141210",
+      "container": "#1E1B18",
+      "foreground": "#F2EFEA",
+      "secondary": "#B9B3A9",
+      "divider": "#2A2724",
+      "border": "#5B5853",
+      "focus": "#8FA2B2",
+      "neutral": "#262727",
+      "success": "#A4D4B5",
+      "warning": "#F5CB77",
+      "error": "#FFB4AE",
+      "hero": {
+        "surface": "#23282B",
+        "ink": "#BDC6CC",
+        "detail": "#BDC6CC",
+        "accent": "#8FA2B2",
+        "key": "#1E1B18",
+        "illustration": "#8FA2B2"
+      },
+      "agent": {
+        "surface": "#2C3322",
+        "icon": "#3D4B2E",
+        "ink": "#CEDCBB",
+        "detail": "#CEDCBB",
+        "pill": "#202319"
+      },
+      "learning": {
+        "surface": "#19271E",
+        "icon": "#1D3628",
+        "ink": "#ACC6B5",
+        "detail": "#ACC6B5",
+        "pill": "#171D17"
+      },
+      "flow": {
+        "order": [
+          "spring",
+          "summer",
+          "autumn",
+          "winter"
+        ],
+        "stops": [
+          "#A4CA88",
+          "#62B58B",
+          "#E4B84B",
+          "#91ADC3"
+        ],
+        "annotation": "#A5BCCF",
+        "annotationFillAlpha": 0.12,
+        "annotationStrokeAlpha": 0.82,
+        "noticeBackground": "#1E1B18",
+        "noticeForeground": "#F2EFEA",
+        "noticeBorder": "#5B5853"
+      }
+    }
+  },
+  "motion": {
+    "scanLoopsPerSecond": 0.34,
+    "activeLoopsPerSecond": 0.11,
+    "settleSeconds": 2.4,
+    "initialOpacity": 1,
+    "activeOpacity": 0.78,
+    "breathing": false,
+    "reducedMotion": "static-outline"
+  }
+}

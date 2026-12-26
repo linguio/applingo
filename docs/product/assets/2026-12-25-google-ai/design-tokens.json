@@ -1,0 +1,42 @@
+{
+  "status": "approved visual direction; not runtime implementation",
+  "light": {
+    "page": "#F8FAFD",
+    "surface": "#FFFFFF",
+    "container": "#EDF1F6",
+    "hover": "#E4EAF2",
+    "text": "#202124",
+    "textMuted": "#555E6C",
+    "border": "#E0E5EC",
+    "primary": "#2457BF",
+    "onPrimary": "#FFFFFF",
+    "primaryContainer": "#DCE8FF",
+    "onPrimaryContainer": "#173D86",
+    "success": "#16744A",
+    "aiEnergy": ["#4E7FFF", "#62D5FD", "#AA9AFC", "#74B6FF"]
+  },
+  "dark": {
+    "page": "#111319",
+    "surface": "#1B1E25",
+    "container": "#242934",
+    "hover": "#303848",
+    "text": "#EDF1F8",
+    "textMuted": "#BBC4D2",
+    "border": "#343B48",
+    "primary": "#ADC8FF",
+    "onPrimary": "#13244D",
+    "primaryContainer": "#293E66",
+    "onPrimaryContainer": "#DCE8FF",
+    "success": "#93DCB2",
+    "aiEnergy": ["#638BFF", "#75D9FF", "#B5A2FF", "#88BAFF"]
+  },
+  "typography": {
+    "latin": "JetBrains Mono",
+    "cjk": "platform fallback",
+    "codingLigatures": false
+  },
+  "motion": {
+    "ordinary": "short and purposeful, about 140–240 ms",
+    "ai": "continuous clockwise flow; transition gradually to lower brightness and slower movement after successful recognition; no breathing; static under reduced motion"
+  }
+}

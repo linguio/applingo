@@ -1,6 +1,6 @@
 # AppLingo 产品总纲
 
-> 0.3.0 整窗识别与透明原位标注已落地（Windows 已验收，macOS 待复核）；0.4.0 视觉体系已定型，ACP AI 翻译另行定稿；0.1.6 资源提取器归档于 Git 历史。
+> 0.3.0 整窗识别与透明原位标注已落地（Windows 已验收，macOS 待复核）；0.4.0 冷雾视觉已通过 Windows 实机验收，0.5.0 第三版 AI 视觉修订已定型、尚未实施，ACP AI 翻译另行定稿；0.1.6 资源提取器归档于 Git 历史。
 
 ## 定位与目标
 
@@ -15,7 +15,7 @@
 
 ## 视觉与交互
 
-见 [视觉与交互规范](design-system.md)：冷雾深浅主题、冰雾极光、Material 3 Expressive 自绘 UI，保持原 Logo 与专注阅读的定位。
+见 [视觉与交互规范](design-system.md)：第三版清亮 AI 视觉、语义 Token、Base UI 基础行为、JetBrains Mono 与原位流彩；保留原 Logo 几何形象与专注阅读的定位。
 
 ## 边界
 
