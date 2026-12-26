@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "tokens": "node scripts/sync-tokens.mjs",
+    "tokens:check": "node scripts/sync-tokens.mjs --check",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run tokens:check && tsc --noEmit && vite build",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/api": "^2",
     "react": "19.2.0",

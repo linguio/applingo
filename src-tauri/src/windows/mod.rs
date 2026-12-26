@@ -4,6 +4,7 @@ pub use capture::recognize;
 pub use hooks::listen;
 
 use crate::{
+    i18n::{self, Notice},
     recognition::Phase,
     runtime::{self, Frame, Permissions, Target},
 };
@@ -60,7 +61,7 @@ pub fn bounds(hwnd: HWND) -> Option<RECT> {
 }
 
 pub fn target(window: usize) -> Result<Target, &'static str> {
-    const NONE: &str = "请切换到可识别的应用窗口";
+    let none = i18n::text(Notice::WinSelectWindow);
     unsafe {
         let hwnd = HWND(window as _);
         let mut pid = 0;
@@ -73,7 +74,7 @@ pub fn target(window: usize) -> Result<Target, &'static str> {
             || !IsWindowVisible(hwnd).as_bool()
             || IsIconic(hwnd).as_bool()
         {
-            return Err(NONE);
+            return Err(none);
         }
         let mut name = [0u16; 128];
         let len = GetClassNameW(hwnd, &mut name) as usize;
@@ -87,26 +88,26 @@ pub fn target(window: usize) -> Result<Target, &'static str> {
                 | "tooltips_class32"
         ) || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE.0 as isize != 0
         {
-            return Err(NONE);
+            return Err(none);
         }
         let mut cloaked = 0u32;
         if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4).is_err()
             || cloaked != 0
         {
-            return Err(NONE);
+            return Err(none);
         }
         // 内置 Administrator 下同权窗口也可能全部标记为已提权。
         static SELF_ELEVATED: OnceLock<bool> = OnceLock::new();
         let self_elevated =
             *SELF_ELEVATED.get_or_init(|| elevated(std::process::id()).unwrap_or(false));
         if blocks_capture(self_elevated, elevated(pid).ok()) {
-            return Err("无法识别提权或受限窗口");
+            return Err(i18n::text(Notice::WinElevatedBlocked));
         }
         let mut affinity = 0;
         if GetWindowDisplayAffinity(hwnd, &mut affinity).is_ok() && affinity != 0 {
-            return Err("窗口受保护，无法采集");
+            return Err(i18n::text(Notice::WinProtectedWindow));
         }
-        let r = bounds(hwnd).ok_or(NONE)?;
+        let r = bounds(hwnd).ok_or(none)?;
         // DPI 不感知的目标会报告 96，浮层使用实际所在显示器的有效 DPI。
         let mut dpi = 0;
         let mut dpi_y = 0;
@@ -115,7 +116,7 @@ pub fn target(window: usize) -> Result<Target, &'static str> {
             dpi = GetDpiForWindow(hwnd);
         }
         if dpi == 0 {
-            return Err(NONE);
+            return Err(none);
         }
         Ok(Target {
             window,
@@ -186,7 +187,7 @@ pub fn permissions() -> Permissions {
 
 pub fn settings(kind: &str) -> Result<(), String> {
     if kind != "language" {
-        return Err("未知设置".into());
+        return Err(i18n::text(Notice::UnknownSetting).into());
     }
     std::process::Command::new("explorer.exe")
         .arg("ms-settings:regionlanguage")

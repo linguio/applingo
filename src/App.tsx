@@ -1,223 +1,324 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Appearance } from "./components/Appearance";
-import { BrandLogo, Icon, WindowIllustration } from "./components/Icon";
+import { BrandLogo, Icon } from "./components/Icon";
+import { PermissionGuideDialog } from "./components/PermissionGuideDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { WindowScene } from "./components/WindowScene";
+import { Badge, Banner, Button, Keycap, type MessageTone, type Tone } from "./components/ui/primitives";
+import { PERMISSION_KEYS, type PermissionKey, type Phase } from "./lib/i18n";
+import { usePreferences } from "./lib/preferences";
 
 type AppInfo = { name: string; version: string; os: string; arch: string };
-const platforms: Record<string, string> = { windows: "Windows", macos: "macOS" };
-const permissions = { screen: "屏幕录制", accessibility: "辅助功能", input: "输入监控" };
-type Permission = keyof typeof permissions;
 type Runtime = {
-  phase: "Idle" | "Scanning" | "Active";
+  phase: Phase;
   shortcut: boolean;
   overlay: boolean;
   ocrChecked: boolean;
   language: string | null;
   fallback: boolean;
-  permissions: Record<Permission, boolean>;
+  permissions: Record<PermissionKey, boolean>;
 };
-const phases = { Idle: "就绪", Scanning: "识别中", Active: "框选中" };
+
+const PLATFORMS: Record<string, string> = { windows: "Windows", macos: "macOS" };
+
+function openSettings(kind: PermissionKey | "language") {
+  return invoke<void>("open_settings", { kind });
+}
 
 export default function App() {
+  const { t } = usePreferences();
   const [info, setInfo] = useState<AppInfo>();
-  const [runtime, setRuntime] = useState<Runtime>();
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("正在读取运行信息…");
+  const [lastRuntime, setRuntime] = useState<Runtime>();
+  const [infoError, setInfoError] = useState(false);
+  const [runtimeError, setRuntimeError] = useState(false);
+  const [actionError, setActionError] = useState(false);
+  const [previewMode, setPreviewMode] = useState(() => !isTauri());
+  const runtime = runtimeError ? undefined : lastRuntime;
+  const revision = useRef(0);
+
+  const refresh = useCallback(() => {
+    const request = ++revision.current;
+    invoke<Runtime>("runtime_status")
+      .then((value) => {
+        if (request === revision.current) {
+          setRuntime(value);
+          setRuntimeError(false);
+        }
+      })
+      .catch(() => {
+        if (request === revision.current) setRuntimeError(true);
+      });
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) {
-      setStatus("浏览器预览 · 运行信息仅在桌面端可用");
+      setPreviewMode(true);
       return;
     }
+    setPreviewMode(false);
     invoke<AppInfo>("get_app_info")
-      .then(setInfo)
-      .catch(() => setStatus("无法读取桌面运行信息"));
-    let revision = 0;
-    const refresh = () => {
-      const request = ++revision;
-      invoke<Runtime>("runtime_status")
-        .then(value => {
-          if (request === revision) {
-            setRuntime(value);
-            setError("");
-          }
-        })
-        .catch(() => {
-          if (request === revision) {
-            setRuntime(undefined);
-            setError("无法读取识别服务状态");
-          }
-        });
-    };
+      .then((value) => {
+        setInfo(value);
+        setInfoError(false);
+      })
+      .catch(() => setInfoError(true));
+
+    refresh();
     const subscription = listen("runtime-changed", refresh);
-    void subscription.then(refresh);
+    void subscription.catch(() => {});
     window.addEventListener("focus", refresh);
     return () => {
-      ++revision;
+      ++revision.current;
       window.removeEventListener("focus", refresh);
-      void subscription.then(stop => stop());
+      void subscription.then((stop) => stop()).catch(() => {});
     };
-  }, []);
+  }, [refresh]);
 
-  const mac = info?.os === "macos";
-  const key = mac ? "Option" : "Alt";
-  const permissionKeys = Object.keys(permissions) as Permission[];
-  const missing = mac && runtime ? permissionKeys.filter(k => !runtime.permissions[k]) : [];
-  const blocked = missing.some(k => k !== "screen");
+  const mac = info ? info.os === "macos" : /Mac/i.test(navigator.platform);
+  const triggerKey = mac ? "Option" : "Alt";
+  const missing = mac && runtime ? PERMISSION_KEYS.filter((k) => !runtime.permissions[k]) : [];
+  const blocked = missing.some((k) => k !== "screen");
   const unavailable = Boolean(runtime && (!runtime.overlay || (!mac && !runtime.permissions.screen)));
-  const settings = (kind: Permission | "language") => {
-    invoke("open_settings", { kind }).catch(() => setError("请手动打开系统设置"));
-  };
-
-  const heroStatus = !runtime
-    ? undefined
-    : unavailable
-      ? { text: "不可用", kind: "error" as const }
-      : missing.length
-        ? { text: "需授权", kind: "warning" as const }
-        : !runtime.shortcut
-          ? { text: "快捷键未启动", kind: "error" as const }
-          : runtime.phase === "Idle"
-            ? { text: "监听中", kind: "success" as const }
-            : { text: phases[runtime.phase], kind: "active" as const };
-
   const ocrMissing = Boolean(!mac && runtime?.ocrChecked && !runtime.language);
   const ocrFallback = Boolean(!mac && runtime?.language && runtime.fallback);
-  const barKind: "success" | "warning" | "error" | undefined = !runtime
+
+  const openSystemSettings = (kind: PermissionKey | "language") => {
+    setActionError(false);
+    openSettings(kind).catch(() => setActionError(true));
+  };
+
+  const liveBadge: { text: string; tone: Tone } = previewMode
+    ? { text: t.platformPreview, tone: "neutral" }
+    : runtimeError
+      ? { text: t.statusUnavailable, tone: "danger" }
+      : !runtime
+        ? { text: t.statusLoading, tone: "neutral" }
+        : unavailable || ocrMissing
+          ? { text: t.statusUnavailable, tone: "danger" }
+          : missing.length
+            ? { text: t.statusNeedsAccess, tone: "warning" }
+            : !runtime.shortcut
+              ? { text: t.statusShortcutStopped, tone: "danger" }
+              : runtime.phase === "Idle"
+                ? { text: t.statusListening, tone: "success" }
+                : { text: t.phaseLabels[runtime.phase], tone: "active" };
+
+  const serviceTone: MessageTone = previewMode
+    ? "info"
+    : runtimeError
+      ? "danger"
+      : !runtime
+        ? "info"
+        : unavailable || (!runtime.shortcut && !blocked) || ocrMissing
+          ? "danger"
+          : missing.length || ocrFallback
+            ? "warning"
+            : "success";
+
+  const serviceTitle = previewMode
+    ? t.statusBrowserPreview
+    : runtimeError
+      ? t.serviceErrorTitle
+      : !runtime
+        ? t.serviceCheckingTitle
+        : unavailable
+          ? t.serviceUnavailableTitle
+          : blocked
+            ? t.servicePermissionsBlockedTitle
+            : missing.length
+              ? t.serviceScreenMissingTitle
+              : !runtime.shortcut
+                ? t.serviceShortcutOffTitle
+                : ocrMissing
+                  ? t.serviceOcrMissingTitle
+                  : t.serviceReadyTitle;
+
+  const serviceDetail = previewMode
     ? undefined
-    : unavailable || !runtime.shortcut || ocrMissing
-      ? "error"
-      : missing.length || ocrFallback
-        ? "warning"
-        : "success";
+    : runtimeError
+      ? t.serviceErrorDetail
+      : !runtime
+        ? t.serviceCheckingDetail
+        : mac
+          ? missing.length
+            ? t.macRestartHint
+            : t.macAllGranted
+          : runtime.language
+            ? runtime.fallback
+              ? t.winOcrFallback(runtime.language)
+              : t.winOcrEnglish(runtime.language)
+            : runtime.ocrChecked
+              ? t.winOcrMissing
+              : t.winOcrChecking;
 
-  const barTitle = !runtime
-    ? "正在检查桌面运行状态…"
-    : unavailable
-      ? "透明覆盖层或采集权限不可用"
-      : blocked
-        ? "需要系统授权以监听全局快捷键"
-        : missing.length
-          ? "需要屏幕录制权限以识别活动窗口"
-          : !runtime.shortcut
-            ? "全局快捷键监听未启动"
-            : ocrMissing
-              ? "缺少本地 OCR 语言包"
-              : "整窗识别与全局快捷键已就绪";
+  const metaLine = previewMode
+    ? t.platformPreview
+    : info
+      ? `v${info.version} · ${PLATFORMS[info.os] ?? info.os} ${info.arch}`
+      : infoError
+        ? t.desktopInfoUnavailable
+        : t.statusLoading;
 
-  const barDetail = mac
-    ? (missing.length ? "授权后请重启 AppLingo，使系统权限生效" : "屏幕录制、辅助功能与输入监控均已授权")
-    : runtime?.language
-      ? (runtime.fallback
-        ? `本地 OCR：${runtime.language}（缺少英文语言包，已使用其他可用语言）`
-        : `本地 OCR：${runtime.language}（英文语言包）`)
-      : runtime?.ocrChecked
-        ? "请在 Windows 语言设置中安装至少一个 OCR 语言包"
-        : "正在检测 Windows 本地 OCR 语言包";
+  const topErrors = [
+    infoError ? t.statusInfoError : null,
+    runtimeError ? t.statusRuntimeError : null,
+    actionError ? t.statusOpenSettingsError : null,
+  ].filter(Boolean) as string[];
 
   return (
-    <main className="shell">
-      <header className="brand">
-        <BrandLogo />
-        <div className="brand-copy">
-          <h1>{info?.name ?? "AppLingo"}</h1>
-          <p lang="en">Learn the language of your apps.</p>
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="brand-block">
+          <BrandLogo size={38} />
+          <div className="brand-text">
+            <div className="brand-title-row">
+              <h1>{info?.name ?? "AppLingo"}</h1>
+              <span className="brand-meta">{metaLine}</span>
+            </div>
+            <p className="brand-tagline">{t.tagline}</p>
+          </div>
         </div>
-        {info && <span className="version-pill">v{info.version}</span>}
-        <Appearance />
+        <div className="header-actions">
+          <Badge tone={liveBadge.tone} dot role="status">
+            {liveBadge.text}
+          </Badge>
+          <SettingsDialog mac={mac} />
+        </div>
       </header>
 
-      <section className="bento" aria-label="核心能力">
-        <article className="hero" aria-labelledby="hero-title">
-          <div className="hero-top">
-            <div className="hero-meta">
-              <p className="eyebrow" lang="en">01 / WINDOW RECOGNITION</p>
-              {heroStatus && (
-                <span className="hero-badge" data-kind={heroStatus.kind} role="status">
-                  {heroStatus.text}
-                </span>
-              )}
-            </div>
-            <h2 id="hero-title">让每个窗口<br />成为英语课堂。</h2>
-            <p className="hero-sub">只识别当前活动的应用窗口。</p>
+      {topErrors.map((msg) => (
+        <Banner key={msg} tone="danger" title={msg} />
+      ))}
+
+      <div className="workspace-grid">
+        <section className="primary-column" aria-labelledby="workspace-heading">
+          <div className="hero-heading">
+            <h2 id="workspace-heading">{t.heroTitle}</h2>
+            <p>{t.heroSubtitle}</p>
           </div>
 
-          <div className="hero-foot">
-            <div className="shortcut-block">
-              <div className="keys">
-                <kbd>{key}</kbd>
-                <span className="times">× 2</span>
+          <WindowScene />
+
+          <div className="shortcut-bar" aria-label={t.shortcutsSection}>
+            <div className="shortcut-item">
+              <div className="keycap-seq">
+                <Keycap>{triggerKey}</Keycap>
+                <span className="keycap-mul">× 2</span>
               </div>
-              <p className="shortcut-title">双击唤醒</p>
-              <p className="shortcut-hint">Esc 退出 · 冰雾流彩与识别框</p>
+              <span className="shortcut-desc">{t.triggerHint}</span>
             </div>
-            <WindowIllustration />
+            <div className="shortcut-divider" aria-hidden="true" />
+            <div className="shortcut-item">
+              <div className="keycap-seq">
+                <Keycap>Esc</Keycap>
+              </div>
+              <span className="shortcut-desc">{t.dismissHint}</span>
+            </div>
           </div>
-        </article>
+        </section>
 
-        <div className="bento-side">
-          <article className="feature-card lavender">
-            <div className="feature-head">
-              <span className="feature-icon"><Icon name="sparkle" size={20} /></span>
-              <h3>ACP AI Agent</h3>
+        <aside className="aux-column">
+          <section className="panel-card" aria-labelledby="service-heading">
+            <div className="panel-head">
+              <h3 id="service-heading">{t.serviceGroupTitle}</h3>
             </div>
-            <p>理解整个窗口的语境。</p>
-            <span className="plan-pill">040 规划</span>
-          </article>
 
-          <article className="feature-card mint">
-            <div className="feature-head">
-              <span className="feature-icon"><Icon name="book" size={20} /></span>
-              <h3>发音与词库</h3>
-            </div>
-            <p>在真实场景里积累英语。</p>
-            <span className="plan-pill">050 规划</span>
-          </article>
-        </div>
-      </section>
+            <Banner
+              tone={serviceTone}
+              title={serviceTitle}
+              detail={serviceDetail}
+              action={
+                !mac && !previewMode ? (
+                  <Button variant="subtle" size="sm" onClick={() => openSystemSettings("language")}>
+                    <span>{t.winLanguageSettings}</span>
+                    <Icon name="open" size={13} />
+                  </Button>
+                ) : undefined
+              }
+            />
 
-      <section className="status-bar" aria-live="polite" data-kind={barKind}>
-        <span className="status-dot" data-kind={barKind}>
-          <Icon name={barKind === "success" || !barKind ? "check" : mac ? "shield" : "scan"} size={17} />
-        </span>
-        <div className="status-copy">
-          <h3>{barTitle}</h3>
-          <p>{barDetail}</p>
-        </div>
-        <div className="status-actions">
-          {info?.os === "windows" && (
-            <button type="button" className="link" onClick={() => settings("language")}>
-              语言设置 <Icon name="open" size={15} />
-            </button>
-          )}
-          {mac && (
-            <div className="permission-links">
-              {permissionKeys.map(permission => {
-                const granted = runtime?.permissions[permission];
-                return (
-                  <button key={permission} type="button" className="link" onClick={() => settings(permission)}>
-                    {permissions[permission]}
-                    <span data-kind={runtime && (granted ? "success" : "warning")}>
-                      {runtime ? (granted ? "已授权" : "需授权") : "—"}
-                    </span>
-                    <Icon name="open" size={14} />
-                  </button>
-                );
-              })}
+            {mac && !previewMode && (lastRuntime || runtimeError) && (
+              <PermissionGuideDialog
+                hideWhenReady
+                permissions={lastRuntime?.permissions}
+                shortcut={lastRuntime?.shortcut ?? false}
+                overlay={lastRuntime?.overlay ?? false}
+                runtimeError={runtimeError}
+                onRefresh={refresh}
+                onRequest={openSettings}
+                onReveal={() => invoke<void>("reveal_app")}
+                onRestart={() => invoke<void>("relaunch_app")}
+              />
+            )}
+
+            {mac && !previewMode && (
+              <div className="permission-list" role="list">
+                {PERMISSION_KEYS.map((perm) => {
+                  const granted = runtime?.permissions[perm];
+                  const permName = t.permissions[perm];
+                  const openLabel = t.openPermissionSettings(permName);
+                  return (
+                    <div key={perm} className="permission-row" role="listitem">
+                      <div className="permission-info">
+                        <span className="permission-name">{permName}</span>
+                        <Badge tone={!runtime ? "neutral" : granted ? "success" : "warning"}>
+                          {!runtime ? "—" : granted ? t.permissionGranted : t.permissionRequired}
+                        </Badge>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={openLabel}
+                        title={openLabel}
+                        onClick={() => openSystemSettings(perm)}
+                      >
+                        <Icon name="open" size={14} />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="panel-card panel-card--muted" aria-labelledby="roadmap-heading">
+            <div className="panel-head">
+              <h3 id="roadmap-heading">{t.roadmapGroupTitle}</h3>
+              <span className="panel-tag">{t.roadmapTag}</span>
             </div>
-          )}
-          <span className="platform-pill">
-            {info ? `${platforms[info.os] ?? info.os} · ${info.arch}` : status}
+            <ul className="roadmap-list">
+              <li>
+                <span className="roadmap-icon" aria-hidden="true">
+                  <Icon name="sparkle" size={15} />
+                </span>
+                <div>
+                  <strong>{t.roadmapAcpTitle}</strong>
+                  <p>{t.roadmapAcpDetail}</p>
+                </div>
+              </li>
+              <li>
+                <span className="roadmap-icon" aria-hidden="true">
+                  <Icon name="book" size={15} />
+                </span>
+                <div>
+                  <strong>{t.roadmapStudyTitle}</strong>
+                  <p>{t.roadmapStudyDetail}</p>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+
+      <footer className="app-footer">
+        <p>{mac ? t.footerTrayMac : t.footerTrayWindows}</p>
+        {info && (
+          <span className="footer-status" role="status">
+            <span className="footer-status-dot" aria-hidden="true" />
+            {mac ? t.footerMenuBarBadge : t.footerTrayBadge}
           </span>
-        </div>
-      </section>
-
-      {error && <p className="alert" role="alert">{error}</p>}
-
-      <footer>
-        <p>关闭窗口后在托盘运行 · 右键点击托盘图标即可退出</p>
-        {info && <span className="tray" role="status">托盘运行</span>}
+        )}
       </footer>
     </main>
   );

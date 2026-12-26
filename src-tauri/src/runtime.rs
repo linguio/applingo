@@ -1,4 +1,4 @@
-use crate::{platform, recognition::*};
+use crate::{i18n, platform, recognition::*};
 use serde::Serialize;
 use std::{
     sync::{Mutex, OnceLock},
@@ -83,7 +83,32 @@ pub fn init(handle: &AppHandle) {
     s.native_ready = ready;
     s.status.overlay = ready && cfg!(target_os = "macos");
     drop(s);
+    #[cfg(target_os = "macos")]
+    refresh_shortcut(platform::permissions());
+    #[cfg(target_os = "windows")]
     platform::listen();
+}
+
+#[cfg(target_os = "macos")]
+impl Status {
+    fn update_permissions(&mut self, permissions: Permissions) -> bool {
+        let was_allowed = self.permissions.accessibility && self.permissions.input;
+        let allowed = permissions.accessibility && permissions.input;
+        self.permissions = permissions;
+        if !allowed {
+            self.shortcut = false;
+        }
+        allowed && !was_allowed && !self.shortcut
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn refresh_shortcut(permissions: Permissions) {
+    // 先记录授权变化，再释放锁。listen 会回调 listening 并触发状态刷新。
+    let should_listen = state().status.update_permissions(permissions);
+    if should_listen {
+        platform::listen();
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -105,16 +130,17 @@ fn changed() {
 
 #[tauri::command]
 pub fn runtime_status() -> Status {
-    let mut status = {
-        let s = state();
-        Status {
-            phase: s.session.phase,
-            session_id: s.session.id,
-            ..s.status.clone()
-        }
-    };
-    status.permissions = platform::permissions();
-    status
+    let permissions = platform::permissions();
+    #[cfg(target_os = "macos")]
+    refresh_shortcut(permissions);
+    let s = state();
+    Status {
+        phase: s.session.phase,
+        session_id: s.session.id,
+        #[cfg(target_os = "windows")]
+        permissions,
+        ..s.status.clone()
+    }
 }
 
 #[tauri::command]
@@ -229,7 +255,7 @@ fn fail(id: u64, message: &str) {
     );
     changed();
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(1500));
+        thread::sleep(Duration::from_millis(NOTICE_DURATION_MS));
         clear(id);
     });
 }
@@ -301,7 +327,7 @@ fn begin(id: u64, window: usize) {
                     .language
                     .as_ref()
                     .filter(|_| s.status.fallback)
-                    .map(|tag| format!("未安装英文 OCR，已使用 {tag}"))
+                    .map(|tag| i18n::ocr_fallback(tag))
             };
             let occupied = toast
                 .as_ref()
@@ -354,7 +380,7 @@ fn complete(id: u64, target: Target, result: Result<Frame, &'static str>) {
     }
     let frame = match result {
         Ok(frame) if !frame.labels.is_empty() => frame,
-        Ok(_) => return fail(id, "未找到可标注的文字"),
+        Ok(_) => return fail(id, i18n::text(i18n::Notice::NoTextFound)),
         Err(e) => return fail(id, e),
     };
     let mut s = state();
@@ -379,6 +405,28 @@ pub fn can_show(id: u64, phase: Phase) -> bool {
 mod tests {
     use super::*;
     use Input::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn shortcut_retries_once_per_grant_even_if_listening_fails() {
+        let mut status = Status::default();
+        let mut permissions = Permissions {
+            accessibility: true,
+            ..Default::default()
+        };
+        assert!(!status.update_permissions(permissions.clone()));
+        permissions.input = true;
+        assert!(status.update_permissions(permissions.clone()));
+        assert!(!status.update_permissions(permissions.clone()));
+        permissions.screen = true;
+        assert!(!status.update_permissions(permissions.clone()));
+        status.shortcut = true;
+        permissions.accessibility = false;
+        assert!(!status.update_permissions(permissions.clone()));
+        assert!(!status.shortcut);
+        permissions.accessibility = true;
+        assert!(status.update_permissions(permissions));
+    }
 
     fn double_tap(s: &mut State) -> bool {
         assert_eq!(s.handle(Down(1, 0, false)), (false, false));

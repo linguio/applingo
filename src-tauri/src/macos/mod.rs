@@ -1,8 +1,13 @@
 use crate::{
+    i18n::{self, Notice},
     recognition::{Rect, Scan, ToneMap, Word},
     runtime::{self, Frame, Input, Permissions, Target},
 };
-use std::ffi::{c_char, c_void, CStr};
+use std::{
+    ffi::{c_char, c_void, CStr},
+    path::Path,
+    process::Command,
+};
 use tauri::AppHandle;
 
 // AppKit 只在主线程访问。工作线程仅持有值类型的窗口标识和坐标。
@@ -17,9 +22,15 @@ struct WindowInfo {
     height: i32,
 }
 
+const NOTICE_FONT: &[u8] = include_bytes!("../../assets/JetBrainsMonoNL-Medium.ttf");
+const SCREEN: u32 = 1;
+const ACCESSIBILITY: u32 = 2;
+const INPUT: u32 = 4;
+
 extern "C" {
     fn al_permissions() -> u32;
-    fn al_setup() -> bool;
+    fn al_request_permission(permission: u32);
+    fn al_setup(font_bytes: *const u8, font_len: usize) -> bool;
     fn al_listen() -> bool;
     fn al_focus(out: *mut WindowInfo) -> bool;
     fn al_present(info: *const WindowInfo, bytes: *const u8, len: usize);
@@ -28,7 +39,7 @@ extern "C" {
 }
 
 pub fn setup(_: &AppHandle) -> bool {
-    unsafe { al_setup() }
+    unsafe { al_setup(NOTICE_FONT.as_ptr(), NOTICE_FONT.len()) }
 }
 pub fn listen() {
     runtime::listening(unsafe { al_listen() })
@@ -37,26 +48,50 @@ pub fn listen() {
 pub fn permissions() -> Permissions {
     let mask = unsafe { al_permissions() };
     Permissions {
-        screen: mask & 1 != 0,
-        accessibility: mask & 2 != 0,
-        input: mask & 4 != 0,
+        screen: mask & SCREEN != 0,
+        accessibility: mask & ACCESSIBILITY != 0,
+        input: mask & INPUT != 0,
     }
 }
 
 pub fn settings(kind: &str) -> Result<(), String> {
-    let page = match kind {
-        "screen" => "ScreenCapture",
-        "accessibility" => "Accessibility",
-        "input" => "ListenEvent",
-        _ => return Err("未知设置".into()),
+    let (permission, page) = match kind {
+        "screen" => (SCREEN, "ScreenCapture"),
+        "accessibility" => (ACCESSIBILITY, "Accessibility"),
+        "input" => (INPUT, "ListenEvent"),
+        _ => return Err(i18n::text(Notice::UnknownSetting).into()),
     };
-    std::process::Command::new("open")
+    unsafe { al_request_permission(permission) };
+    Command::new("/usr/bin/open")
         .arg(format!(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_{page}"
         ))
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+fn reveal_target(executable: &Path) -> &Path {
+    executable
+        .parent()
+        .filter(|dir| dir.ends_with("Contents/MacOS"))
+        .and_then(|dir| dir.ancestors().nth(2))
+        .filter(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
+        .unwrap_or(executable)
+}
+
+pub fn reveal_app() -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let status = Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(reveal_target(&executable))
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("open -R: {status}"))
+    }
 }
 
 fn focus() -> Option<WindowInfo> {
@@ -71,11 +106,11 @@ pub fn foreground() -> usize {
 pub fn target(window: usize) -> Result<Target, &'static str> {
     let p = permissions();
     if !p.screen || !p.accessibility || !p.input {
-        return Err("请在 AppLingo 主窗口查看所需权限");
+        return Err(i18n::text(Notice::MacPermissionsRequired));
     }
     let i = focus()
         .filter(|i| i.id != 0 && i.id as usize == window)
-        .ok_or("未找到可识别的前台窗口")?;
+        .ok_or_else(|| i18n::text(Notice::MacNoForegroundWindow))?;
     Ok(Target {
         window,
         pid: i.pid,
@@ -109,13 +144,13 @@ pub fn hide(_: &AppHandle) {
 pub fn recognize(id: u64, t: Target) -> Result<Scan, &'static str> {
     let mut scan = Scan::default();
     if !runtime::scanning(id) {
-        return Err("已取消");
+        return Err(i18n::text(Notice::Cancelled));
     }
     match unsafe { al_recognize(id, t.window as u32, t.pid, (&raw mut scan).cast()) } {
         0 => Ok(scan),
-        1 => Err("窗口采集需要 macOS 14 或更高版本"),
-        2 => Err("无法采集此窗口，请检查屏幕录制权限"),
-        _ => Err("Vision 文字识别失败"),
+        1 => Err(i18n::text(Notice::MacOsVersionRequired)),
+        2 => Err(i18n::text(Notice::MacCaptureFailed)),
+        _ => Err(i18n::text(Notice::MacVisionFailed)),
     }
 }
 
@@ -157,5 +192,23 @@ unsafe extern "C" fn al_word(out: *mut c_void, s: *const c_char, x: f64, y: f64,
             text: CStr::from_ptr(s).to_string_lossy().into_owned(),
             rect,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reveals_only_the_running_app_bundle_or_executable() {
+        let bundle = Path::new("/Applications/My App.app");
+        assert_eq!(reveal_target(&bundle.join("Contents/MacOS/bin")), bundle);
+        for path in [
+            "/tmp/target/debug/applingo",
+            "/tmp/Other.app/Contents/Resources/bin",
+            "/tmp/Other/Contents/MacOS/bin",
+        ] {
+            assert_eq!(reveal_target(Path::new(path)), Path::new(path));
+        }
     }
 }

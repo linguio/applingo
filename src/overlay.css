@@ -1,61 +1,112 @@
-html[data-overlay], body:has(.overlay-root) {
+html[data-overlay],
+body:has(.overlay-root) {
   background: transparent;
   overflow: hidden;
   pointer-events: none;
   user-select: none;
 }
 
-.overlay, .spectrum { position: fixed; inset: 0; }
+.overlay,
 .spectrum {
-  --colors: #4a72e0, #8a7ae0, #4bb2c6, #8aaeff, #4a72e0;
-  border-radius: 8px;
+  position: fixed;
+  inset: 0;
+}
+
+.spectrum {
+  border-radius: var(--overlay-radius);
   overflow: hidden;
-  opacity: var(--spectrum-level, 1);
 }
-.overlay[data-tone="Dark"] .spectrum {
-  --colors: #6d93f2, #b2a4f5, #7fd4e4, #d6e5ff, #6d93f2;
-}
-.spectrum::before, .spectrum::after {
+
+.spectrum::before,
+.spectrum::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: conic-gradient(from var(--spectrum-angle, 0turn), var(--colors));
+  background: conic-gradient(from var(--spectrum-angle, 0turn), var(--overlay-spectrum-colors));
 }
 
-/* 仅沿窗口内侧绘制清晰柔光与细边，中心完全透明。 */
+/* Inner soft edge glow; center stays completely transparent. */
 .spectrum::before {
-  --falloff: #000 4px, rgb(0 0 0 / 56%) 10px, rgb(0 0 0 / 18%) 17px, transparent 24px;
-  mask: linear-gradient(to bottom, var(--falloff)),
-        linear-gradient(to left, var(--falloff)),
-        linear-gradient(to top, var(--falloff)),
-        linear-gradient(to right, var(--falloff));
-  opacity: 0.68;
+  mask:
+    linear-gradient(to bottom, var(--overlay-glow-falloff)),
+    linear-gradient(to left, var(--overlay-glow-falloff)),
+    linear-gradient(to top, var(--overlay-glow-falloff)),
+    linear-gradient(to right, var(--overlay-glow-falloff));
+  opacity: var(--spectrum-glow, var(--overlay-scan-glow-opacity));
 }
+
+/* Crisp continuous window outline. */
 .spectrum::after {
-  padding: 4px;
+  padding: var(--overlay-stroke-width);
   mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
   mask-composite: exclude;
+  opacity: var(--spectrum-level, var(--overlay-scan-stroke-opacity));
+}
+
+/* Both windows clip the beam. The track height is the core's full travel distance. */
+.scanline {
+  --sweep: scanline-sweep var(--overlay-scanline-duration) var(--overlay-scanline-ease) infinite alternate;
+  position: absolute;
+  inset: 0 0 var(--overlay-scanline-height);
+  pointer-events: none;
+  opacity: var(--overlay-scanline-opacity);
+  animation: var(--sweep);
+}
+
+.scanline.is-fading {
+  animation:
+    var(--sweep) paused,
+    scanline-fade-out var(--overlay-scanline-fade-out) var(--overlay-scanline-ease) forwards;
+}
+
+@keyframes scanline-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.scanline::before,
+.scanline::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: var(--overlay-scanline-height);
+  background: linear-gradient(to right, transparent, var(--color-ai-2), var(--color-ai-3), transparent);
+}
+
+.scanline::before {
+  top: calc((var(--overlay-scanline-height) - var(--overlay-scanline-glow-height)) / 2);
+  height: var(--overlay-scanline-glow-height);
+  mask: linear-gradient(transparent, currentColor, transparent);
+  opacity: var(--overlay-scanline-glow-opacity);
+}
+
+@keyframes scanline-sweep {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
 }
 
 .annotation {
   position: absolute;
   box-sizing: border-box;
-  border-radius: 4px;
-  background: rgb(74 114 224 / 10%);
-  outline: 1.5px solid rgb(74 114 224 / 78%);
+  border-radius: var(--overlay-box-radius);
+  background: var(--overlay-box-fill);
+  outline: var(--overlay-box-stroke-width) solid var(--overlay-box-stroke);
   outline-offset: 1px;
-  animation: reveal 180ms ease-out both;
+  animation: reveal var(--overlay-box-reveal-duration) var(--motion-ease) both;
 }
-.annotation[data-tone="Dark"] {
-  background: rgb(184 200 255 / 12%);
-  outline-color: rgb(184 200 255 / 82%);
-}
+
 .notice {
   position: absolute;
-  color: var(--foreground);
-  background: color-mix(in srgb, var(--background) 94%, transparent);
-  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--overlay-notice-fg);
+  background: var(--overlay-notice-bg);
+  box-shadow: inset 0 0 0 1px var(--overlay-notice-border);
   top: min(28px, 12%);
   left: 0;
   right: 0;
@@ -63,25 +114,55 @@ html[data-overlay], body:has(.overlay-root) {
   width: max-content;
   max-width: 95%;
   padding: 8px 14px;
-  border-radius: 22px;
-  font: 500 13px/20px var(--font-sans);
+  border-radius: var(--overlay-notice-radius);
+  font: 500 var(--text-sm) / 20px var(--font-ui);
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
   text-align: center;
-  animation: notify 1.5s both;
+  animation: notify var(--overlay-notice-duration) both;
 }
-.overlay[data-tone="Dark"] .notice {
-  background: color-mix(in srgb, var(--container) 94%, transparent);
-}
+
 .notice[style] {
   right: auto;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-@keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
-@keyframes notify { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes notify {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  85% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .annotation { animation: none; }
-  .spectrum::before { display: none; }
-  .notice { animation: dismiss 1.5s step-end forwards; }
-  @keyframes dismiss { to { visibility: hidden; } }
+  .annotation {
+    animation: none;
+  }
+  .spectrum::before,
+  .scanline {
+    display: none;
+  }
+  .notice {
+    animation: dismiss var(--overlay-notice-duration) step-end forwards;
+  }
+  @keyframes dismiss {
+    to {
+      visibility: hidden;
+    }
+  }
 }

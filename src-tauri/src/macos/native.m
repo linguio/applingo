@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <CoreText/CoreText.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <Vision/Vision.h>
@@ -17,6 +18,7 @@ extern void al_word(void *, const char *, double, double, double, double);
 extern void al_pixels(void *, uint64_t, const uint8_t *, size_t);
 
 static NSPanel *panel;
+static CGFontRef noticeFont;
 static CFMachPortRef tap;
 static AXObserverRef observer;
 static AXUIElementRef focused;
@@ -29,6 +31,34 @@ uint32_t al_permissions(void) {
             | (AXIsProcessTrusted() ? 2 : 0) | (CGPreflightListenEventAccess() ? 4 : 0);
     }
     return 0;
+}
+
+// 仅用户主动打开设置时请求，每项权限在本次运行中最多提示一次。
+void al_request_permission(uint32_t permission) {
+    if (![NSThread isMainThread]) {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            al_request_permission(permission);
+        });
+        return;
+    }
+    if (@available(macOS 10.15, *)) {
+        static uint32_t requested;
+        if ((requested & permission) || (al_permissions() & permission)) return;
+        requested |= permission;
+        switch (permission) {
+            case 1:
+                CGRequestScreenCaptureAccess();
+                break;
+            case 2:
+                AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{
+                    (__bridge id)kAXTrustedCheckOptionPrompt: @YES
+                });
+                break;
+            case 4:
+                CGRequestListenEventAccess();
+                break;
+        }
+    }
 }
 
 static CGEventRef handleEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef e, void *ctx) {
@@ -67,6 +97,16 @@ static CGEventRef handleEvent(CGEventTapProxy proxy, CGEventType type, CGEventRe
 
 bool al_listen(void) {
     if ((al_permissions() & 6) != 6) return false;
+    if (tap) {
+        if (CFMachPortIsValid(tap)) {
+            if (CGEventTapIsEnabled(tap)) return true;
+            CGEventTapEnable(tap, true);
+            if (CGEventTapIsEnabled(tap)) return true;
+            CFMachPortInvalidate(tap);
+        }
+        CFRelease(tap);
+        tap = NULL;
+    }
     CGEventMask mask = CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(kCGEventKeyDown)
         | CGEventMaskBit(kCGEventKeyUp) | CGEventMaskBit(kCGEventScrollWheel)
         | CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown)
@@ -76,6 +116,12 @@ bool al_listen(void) {
                            mask, handleEvent, NULL);
     if (!tap) return false;
     CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
+    if (!source) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        tap = NULL;
+        return false;
+    }
     CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
     CFRelease(source);
     CGEventTapEnable(tap, true);
@@ -208,7 +254,8 @@ int al_recognize(uint64_t session, uint32_t number, uint32_t pid, void *out) {
             }
             sampleImage(image, session, out);
             VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
-            request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            request.recognitionLevel = VNRequestTextRecognitionLevelFast;
+            request.recognitionLanguages = @[@"en-US"];
             request.usesLanguageCorrection = NO;
             VNImageRequestHandler *handler = [[VNImageRequestHandler alloc]
                 initWithCGImage:image options:@{}];
@@ -236,7 +283,18 @@ int al_recognize(uint64_t session, uint32_t number, uint32_t pid, void *out) {
 static void updateMotion(void);
 static void stopSpectrum(void);
 
-bool al_setup(void) {
+bool al_setup(const uint8_t *fontBytes, size_t fontLen) {
+    if (fontBytes && fontLen > 0) {
+        CFDataRef data = CFDataCreate(kCFAllocatorDefault, fontBytes, (CFIndex)fontLen);
+        if (data) {
+            CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+            CFRelease(data);
+            if (provider) {
+                noticeFont = CGFontCreateWithDataProvider(provider);
+                CGDataProviderRelease(provider);
+            }
+        }
+    }
     panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,1,1)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
@@ -285,72 +343,194 @@ static CGRect localRect(NSDictionary *rect, CGSize size) {
         [rect[@"w"] doubleValue]*size.width, h*size.height);
 }
 
-static NSColor *mist(unsigned rgb) {
+typedef struct {
+    uint32_t energy[4];
+    uint32_t box_stroke;
+    double box_stroke_alpha;
+    uint32_t box_fill;
+    double box_fill_alpha;
+    uint32_t notice_bg;
+    double notice_bg_alpha;
+    uint32_t notice_fg;
+    uint32_t notice_border;
+    double border_radius;
+    double stroke_width;
+    double glow_width;
+    double reduced_opacity;
+    double settle_duration;
+    double gradient_stops[6];
+    double glow_falloff_px[3];
+    double glow_falloff_alpha[4];
+    double box_corner_radius;
+    double box_stroke_width;
+    double box_reveal_delay_sec;
+    double box_reveal_wave_sec;
+    double box_reveal_duration_sec;
+    double notice_corner_radius;
+    double scanline_duration_sec;
+    double scanline_fade_out_sec;
+    double scanline_ease[4];
+    double scanline_height;
+    double scanline_glow_height;
+    double scanline_opacity;
+    double scanline_glow_opacity;
+} OverlayTokens;
+
+typedef struct { double turns, level, glow, speed; } Motion;
+extern OverlayTokens al_overlay_tokens(bool dark);
+extern Motion al_motion(double activeSeconds);
+
+static NSColor *srgb(uint32_t rgb) {
     return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
                               green:((rgb >> 8) & 255) / 255.0
                                blue:(rgb & 255) / 255.0 alpha:1];
 }
 
-static CATextLayer *badge(NSString *text, CGRect r, CGFloat font, BOOL dark) {
+static CATextLayer *badge(NSString *text, CGRect r, CGFloat font, OverlayTokens t) {
     CATextLayer *layer = [CATextLayer layer];
     layer.frame = r;
     layer.string = text;
+    if (noticeFont) {
+        CTFontRef ctFont = CTFontCreateWithGraphicsFont(noticeFont, font, NULL, NULL);
+        if (ctFont) {
+            layer.font = ctFont;
+            CFRelease(ctFont);
+        }
+    }
     layer.fontSize = font;
     layer.contentsScale = panel.backingScaleFactor;
     layer.alignmentMode = kCAAlignmentCenter;
     layer.truncationMode = kCATruncationEnd;
-    layer.foregroundColor = mist(dark ? 0xE5E8F1 : 0x202431).CGColor;
-    layer.backgroundColor = [mist(dark ? 0x202633 : 0xF8F9FF) colorWithAlphaComponent:0.94].CGColor;
-    layer.borderColor = mist(dark ? 0x46516D : 0xB8C1D6).CGColor;
+    layer.foregroundColor = srgb(t.notice_fg).CGColor;
+    layer.backgroundColor = [srgb(t.notice_bg) colorWithAlphaComponent:t.notice_bg_alpha].CGColor;
+    layer.borderColor = srgb(t.notice_border).CGColor;
     layer.borderWidth = 1;
-    layer.cornerRadius = 5;
+    layer.cornerRadius = t.notice_corner_radius;
     layer.masksToBounds = YES;
     return layer;
 }
 
-static CALayer *highlightBox(CGRect r, CGSize bounds, BOOL dark) {
+static CALayer *highlightBox(CGRect r, CGSize bounds, OverlayTokens t) {
     CGRect frame = CGRectIntersection(CGRectInset(r, -2, -1),
         CGRectMake(0, 0, bounds.width, bounds.height));
     CALayer *layer = [CALayer layer];
     layer.frame = frame;
-    layer.cornerRadius = 4;
-    layer.borderWidth = 1.5;
-    layer.borderColor = [mist(dark ? 0xB8C8FF : 0x4A72E0) colorWithAlphaComponent:dark ? 0.82 : 0.78].CGColor;
-    layer.backgroundColor = [mist(dark ? 0xB8C8FF : 0x4A72E0) colorWithAlphaComponent:dark ? 0.12 : 0.10].CGColor;
+    layer.cornerRadius = t.box_corner_radius;
+    layer.borderWidth = t.box_stroke_width;
+    layer.borderColor = [srgb(t.box_stroke) colorWithAlphaComponent:t.box_stroke_alpha].CGColor;
+    layer.backgroundColor = [srgb(t.box_fill) colorWithAlphaComponent:t.box_fill_alpha].CGColor;
     return layer;
 }
 
-typedef struct { double turns, level, speed; } Motion;
-extern Motion al_motion(double activeSeconds);
-
 static CALayer *edge;
+static CALayer *scanlineClip;
 static CFTimeInterval scanStart, settleStart;
 
+static void stopScanline(void) {
+    [scanlineClip.sublayers.firstObject removeAllAnimations];
+    [scanlineClip removeAllAnimations];
+    [scanlineClip removeFromSuperlayer];
+    scanlineClip = nil;
+}
+
+static CAMediaTimingFunction *scanlineTiming(OverlayTokens t) {
+    return [CAMediaTimingFunction functionWithControlPoints:
+        t.scanline_ease[0] :t.scanline_ease[1] :t.scanline_ease[2] :t.scanline_ease[3]];
+}
+
+static void fadeScanline(OverlayTokens t) {
+    CALayer *clip = scanlineClip;
+    CALayer *beam = clip.sublayers.firstObject;
+    if (!beam || clip.hidden || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        stopScanline();
+        return;
+    }
+    // Freeze the visible position before removing the sweep, whose model position is at the top.
+    CALayer *visible = beam.presentationLayer;
+    if (visible) beam.position = visible.position;
+    [beam removeAnimationForKey:@"sweep"];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [CATransaction setCompletionBlock:^{
+        if (scanlineClip == clip) stopScanline();
+    }];
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @(clip.opacity);
+    fade.toValue = @0;
+    fade.duration = t.scanline_fade_out_sec;
+    fade.timingFunction = scanlineTiming(t);
+    clip.opacity = 0;
+    [clip addAnimation:fade forKey:@"fadeOut"];
+    [CATransaction commit];
+}
+
 static void stopSpectrum(void) {
+    stopScanline();
     [edge.sublayers.firstObject removeAllAnimations];
+    for (CALayer *part in edge.mask.sublayers) [part removeAllAnimations];
     [edge removeAllAnimations];
     [edge removeFromSuperlayer];
     edge = nil;
     scanStart = settleStart = 0;
 }
 
-static NSArray *aurora(BOOL dark) {
-    NSArray<NSNumber *> *stops = dark
-        ? @[@0x6D93F2, @0xB2A4F5, @0x7FD4E4, @0xD6E5FF, @0x6D93F2]
-        : @[@0x4A72E0, @0x8A7AE0, @0x4BB2C6, @0x8AAEFF, @0x4A72E0];
-    NSMutableArray *colors = [NSMutableArray arrayWithCapacity:stops.count];
-    for (NSNumber *rgb in stops) {
-        [colors addObject:(__bridge id)mist(rgb.unsignedIntValue).CGColor];
+// Keep the sweep independent of the rotating edge mask and recolor it in place on tone updates.
+static void scanline(CALayer *root, OverlayTokens t) {
+    CAGradientLayer *beam = (CAGradientLayer *)scanlineClip.sublayers.firstObject;
+    if (!beam) {
+        scanlineClip = [CALayer layer];
+        scanlineClip.frame = root.bounds;
+        scanlineClip.cornerRadius = t.border_radius;
+        scanlineClip.masksToBounds = YES;
+        [root addSublayer:scanlineClip];
+
+        CGSize size = scanlineClip.bounds.size;
+        beam = [CAGradientLayer layer];
+        beam.bounds = CGRectMake(0, 0, size.width, t.scanline_glow_height);
+        beam.position = CGPointMake(size.width / 2, size.height - t.scanline_height / 2);
+        beam.startPoint = CGPointMake(0, 0.5);
+        beam.endPoint = CGPointMake(1, 0.5);
+        beam.opacity = t.scanline_opacity;
+        [scanlineClip addSublayer:beam];
+
+        CAGradientLayer *mask = [CAGradientLayer layer];
+        mask.frame = beam.bounds;
+        id clear = (__bridge id)NSColor.clearColor.CGColor;
+        id glow = (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:t.scanline_glow_opacity].CGColor;
+        mask.colors = @[clear, glow, clear];
+        CALayer *core = [CALayer layer];
+        core.frame = CGRectMake(0, (t.scanline_glow_height - t.scanline_height) / 2,
+                                size.width, t.scanline_height);
+        core.backgroundColor = NSColor.whiteColor.CGColor;
+        [mask addSublayer:core];
+        beam.mask = mask;
+    }
+    NSColor *left = srgb(t.energy[1]);
+    NSColor *right = srgb(t.energy[2]);
+    beam.colors = @[
+        (__bridge id)[left colorWithAlphaComponent:0].CGColor, (__bridge id)left.CGColor,
+        (__bridge id)right.CGColor, (__bridge id)[right colorWithAlphaComponent:0].CGColor
+    ];
+}
+
+static NSArray *aurora(OverlayTokens t) {
+    uint32_t stops[6] = {
+        t.energy[0], t.energy[1], t.energy[0], t.energy[2], t.energy[3], t.energy[0]
+    };
+    NSMutableArray *colors = [NSMutableArray arrayWithCapacity:6];
+    for (int i = 0; i < 6; i++) {
+        [colors addObject:(__bridge id)srgb(stops[i]).CGColor];
     }
     return colors;
 }
 
-// 细边和内辉光共享一个旋转色盘，遮罩始终贴合窗口。
-static void spectrum(CALayer *root) {
+// Crisp outline and soft inner glow share one rotating conic spectrum aligned to real window bounds.
+static void spectrum(CALayer *root, OverlayTokens t) {
     edge = [CALayer layer];
     scanStart = CACurrentMediaTime();
     edge.frame = root.bounds;
-    edge.cornerRadius = 8;
+    edge.cornerRadius = t.border_radius;
     edge.masksToBounds = YES;
     CGSize size = edge.bounds.size;
     CGFloat diameter = hypot(size.width, size.height);
@@ -358,8 +538,12 @@ static void spectrum(CALayer *root) {
     gradient.bounds = CGRectMake(0, 0, diameter, diameter);
     gradient.position = CGPointMake(size.width / 2, size.height / 2);
     gradient.type = kCAGradientLayerConic;
-    gradient.startPoint = CGPointMake(0.5,0.5);
-    gradient.endPoint = CGPointMake(0.5,1);
+    gradient.startPoint = CGPointMake(0.5, 0.5);
+    gradient.endPoint = CGPointMake(0.5, 1);
+    gradient.locations = @[
+        @(t.gradient_stops[0]), @(t.gradient_stops[1]), @(t.gradient_stops[2]),
+        @(t.gradient_stops[3]), @(t.gradient_stops[4]), @(t.gradient_stops[5])
+    ];
     [edge addSublayer:gradient];
 
     CALayer *mask = [CALayer layer];
@@ -367,79 +551,124 @@ static void spectrum(CALayer *root) {
     edge.mask = mask;
     CALayer *glow = [CALayer layer];
     glow.frame = edge.bounds;
-    glow.opacity = 0.68;
     [mask addSublayer:glow];
+    CGFloat glowW = t.glow_width;
+    NSArray *glowColors = @[
+        (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:t.glow_falloff_alpha[0]].CGColor,
+        (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:t.glow_falloff_alpha[1]].CGColor,
+        (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:t.glow_falloff_alpha[2]].CGColor,
+        (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:t.glow_falloff_alpha[3]].CGColor
+    ];
+    NSArray *glowLocs = @[
+        @(t.glow_falloff_px[0] / glowW),
+        @(t.glow_falloff_px[1] / glowW),
+        @(t.glow_falloff_px[2] / glowW),
+        @1
+    ];
     for (int i = 0; i < 4; i++) {
         CAGradientLayer *band = [CAGradientLayer layer];
         BOOL horizontal = i < 2;
         band.frame = horizontal
-            ? CGRectMake(0, i == 0 ? 0 : size.height - 24, size.width, 24)
-            : CGRectMake(i == 2 ? 0 : size.width - 24, 0, 24, size.height);
+            ? CGRectMake(0, i == 0 ? 0 : size.height - glowW, size.width, glowW)
+            : CGRectMake(i == 2 ? 0 : size.width - glowW, 0, glowW, size.height);
         CGFloat start = i % 2;
         band.startPoint = horizontal ? CGPointMake(0.5, start) : CGPointMake(start, 0.5);
-        band.endPoint = horizontal ? CGPointMake(0.5, 1-start) : CGPointMake(1-start, 0.5);
-        band.colors = @[(__bridge id)NSColor.whiteColor.CGColor,
-            (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:0.56].CGColor,
-            (__bridge id)[NSColor.whiteColor colorWithAlphaComponent:0.18].CGColor,
-            (__bridge id)NSColor.clearColor.CGColor];
-        band.locations = @[@(4.0/24), @(10.0/24), @(17.0/24), @1];
+        band.endPoint = horizontal ? CGPointMake(0.5, 1 - start) : CGPointMake(1 - start, 0.5);
+        band.colors = glowColors;
+        band.locations = glowLocs;
         [glow addSublayer:band];
     }
     CAShapeLayer *stroke = [CAShapeLayer layer];
     stroke.frame = edge.bounds;
     stroke.contentsScale = panel.backingScaleFactor;
-    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(edge.bounds,2,2),6,6,NULL);
+    CGFloat inset = t.stroke_width / 2.0;
+    CGFloat radius = MAX(0, t.border_radius - inset);
+    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(edge.bounds, inset, inset), radius, radius, NULL);
     stroke.path = path;
     CGPathRelease(path);
     stroke.fillColor = nil;
     stroke.strokeColor = NSColor.whiteColor.CGColor;
-    stroke.lineWidth = 4;
+    stroke.lineWidth = t.stroke_width;
     [mask addSublayer:stroke];
     [root addSublayer:edge];
 }
 
-// 共用同一时间轴。在成功瞬间按扫描经过的时间算出角度，积分段结束后以末速度无限循环。
+// Single continuous timeline: joins scan angle seamlessly on settle, dims stroke and glow smoothly without pulsing.
 static void updateMotion(void) {
     if (!edge) return;
+    OverlayTokens tokens = al_overlay_tokens(false);
     BOOL reduce = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     CALayer *gradient = edge.sublayers.firstObject;
+    CALayer *glow = edge.mask.sublayers[0];
+    CALayer *stroke = edge.mask.sublayers[1];
     [gradient removeAllAnimations];
+    [glow removeAllAnimations];
+    [stroke removeAllAnimations];
     [edge removeAllAnimations];
-    edge.mask.sublayers.firstObject.hidden = reduce;
+    CALayer *beam = scanlineClip.sublayers.firstObject;
+    [beam removeAnimationForKey:@"sweep"];
+    scanlineClip.hidden = reduce;
+    glow.hidden = reduce;
     if (reduce) {
-        edge.opacity = 0.8;
+        if (settleStart) stopScanline();
+        stroke.opacity = tokens.reduced_opacity;
         for (CALayer *layer in panel.contentView.layer.sublayers) [layer removeAnimationForKey:@"reveal"];
         return;
+    }
+    if (beam && !settleStart) {
+        CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"position.y"];
+        sweep.fromValue = @(beam.position.y);
+        sweep.toValue = @(tokens.scanline_height / 2);
+        sweep.duration = tokens.scanline_duration_sec;
+        sweep.beginTime = [beam convertTime:scanStart fromLayer:nil];
+        sweep.autoreverses = YES;
+        sweep.repeatCount = HUGE_VALF;
+        sweep.timingFunction = scanlineTiming(tokens);
+        [beam addAnimation:sweep forKey:@"sweep"];
     }
     Motion motion = al_motion(0);
     CFTimeInterval start = scanStart;
     double turns = 0;
-    edge.opacity = 1;
+    stroke.opacity = motion.level;
+    glow.opacity = motion.glow;
     if (settleStart > 0) {
-        const double duration = 2.4;
+        const double duration = tokens.settle_duration;
         double offset = (settleStart - scanStart) * motion.speed;
-        NSMutableArray *angles = [NSMutableArray array], *levels = [NSMutableArray array];
+        NSMutableArray *angles = [NSMutableArray array];
+        NSMutableArray *levels = [NSMutableArray array];
+        NSMutableArray *glows = [NSMutableArray array];
         for (int i = 0; i <= 78; ++i) {
             motion = al_motion(duration * i / 78);
             [angles addObject:@(-2 * M_PI * (offset + motion.turns))];
             [levels addObject:@(motion.level)];
+            [glows addObject:@(motion.glow)];
         }
         start = settleStart + duration;
         turns = offset + motion.turns;
-        edge.opacity = motion.level;
+        stroke.opacity = motion.level;
+        glow.opacity = motion.glow;
         if (CACurrentMediaTime() < start) {
+            CAMediaTimingFunction *linear = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
             CAKeyframeAnimation *slow = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
             slow.values = angles;
-            slow.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+            slow.timingFunction = linear;
             slow.duration = duration;
             slow.beginTime = [gradient convertTime:settleStart fromLayer:nil];
             [gradient addAnimation:slow forKey:@"slow"];
-            CAKeyframeAnimation *dim = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-            dim.values = levels;
-            dim.timingFunction = slow.timingFunction;
-            dim.duration = duration;
-            dim.beginTime = [edge convertTime:settleStart fromLayer:nil];
-            [edge addAnimation:dim forKey:@"dim"];
+
+            CAKeyframeAnimation *dimStroke = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            dimStroke.values = levels;
+            dimStroke.timingFunction = linear;
+            dimStroke.duration = duration;
+            dimStroke.beginTime = [stroke convertTime:settleStart fromLayer:nil];
+            [stroke addAnimation:dimStroke forKey:@"dimStroke"];
+
+            CAKeyframeAnimation *dimGlow = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            dimGlow.values = glows;
+            dimGlow.timingFunction = linear;
+            dimGlow.duration = duration;
+            dimGlow.beginTime = [glow convertTime:settleStart fromLayer:nil];
+            [glow addAnimation:dimGlow forKey:@"dimGlow"];
         }
     }
     CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
@@ -466,37 +695,46 @@ void al_present(const WindowInfo *info, const uint8_t *bytes, size_t len) {
     BOOL active = [frame[@"phase"] isEqual:@"Active"];
     BOOL scanning = [frame[@"phase"] isEqual:@"Scanning"];
     BOOL dark = [frame[@"surfaceTone"] isEqual:@"Dark"];
-    if (!active && !scanning) stopSpectrum();
+    OverlayTokens surfaceTokens = al_overlay_tokens(dark);
+    if ((!active && !scanning) || (scanning && settleStart)) stopSpectrum();
     for (CALayer *old in [root.sublayers copy]) {
-        if (old != edge) [old removeFromSuperlayer];
+        if (old != edge && old != scanlineClip) [old removeFromSuperlayer];
     }
     if (active || scanning) {
         BOOL created = !edge;
-        if (created) spectrum(root);
+        if (created) spectrum(root, surfaceTokens);
         CAGradientLayer *gradient = (CAGradientLayer *)edge.sublayers.firstObject;
-        gradient.colors = aurora(dark);
-        if (active && !settleStart) settleStart = CACurrentMediaTime();
+        gradient.colors = aurora(surfaceTokens);
+        if (scanning) scanline(root, surfaceTokens);
+        if (active && !settleStart) {
+            settleStart = CACurrentMediaTime();
+            fadeScanline(surfaceTokens);
+        }
         if (created || active) updateMotion();
     }
-    int index = 0;
+    BOOL reduce = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    CFTimeInterval now = CACurrentMediaTime();
     for (NSDictionary *label in frame[@"labels"]) {
-        CALayer *box = highlightBox(localRect(label[@"source"], bounds.size), bounds.size,
-            [label[@"tone"] isEqual:@"Dark"]);
-        if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        OverlayTokens boxTokens = al_overlay_tokens([label[@"tone"] isEqual:@"Dark"]);
+        CALayer *box = highlightBox(localRect(label[@"source"], bounds.size), bounds.size, boxTokens);
+        [root addSublayer:box];
+        if (!reduce) {
+            double y = fmax(0, fmin(1, [label[@"source"][@"y"] doubleValue]));
             CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
             fade.fromValue = @0;
             fade.toValue = @1;
-            fade.beginTime = CACurrentMediaTime()+0.08+0.014*(index++%8);
-            fade.duration = 0.18;
+            fade.beginTime = [box convertTime:now fromLayer:nil]
+                + boxTokens.box_reveal_delay_sec
+                + y * boxTokens.box_reveal_wave_sec;
+            fade.duration = boxTokens.box_reveal_duration_sec;
             fade.fillMode = kCAFillModeBackwards;
             [box addAnimation:fade forKey:@"reveal"];
         }
-        [root addSublayer:box];
     }
     if ([frame[@"toast"] isKindOfClass:NSString.class]) {
-        CGFloat width = MIN(380,bounds.size.width);
-        [root addSublayer:badge(frame[@"toast"],CGRectMake((bounds.size.width-width)/2,
-            MAX(0,bounds.size.height-58),width,24),13,dark)];
+        CGFloat width = MIN(420, bounds.size.width);
+        [root addSublayer:badge(frame[@"toast"], CGRectMake((bounds.size.width - width) / 2,
+            MAX(0, bounds.size.height - 58), width, 26), 13, surfaceTokens)];
     }
     [CATransaction commit];
     [panel orderFrontRegardless];

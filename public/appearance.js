@@ -1,19 +1,34 @@
-// 在样式表解析前应用已保存的外观。覆盖层始终由被识别窗口决定明暗。
+// Apply saved UI locale and theme before first paint. Overlay tone follows the target window.
 (() => {
   const root = document.documentElement;
+  let appearance = "system";
+  let locale = "en";
+  try {
+    const savedTheme = localStorage.getItem("applingo.appearance");
+    if (savedTheme === "dark" || savedTheme === "light" || savedTheme === "system") {
+      appearance = savedTheme;
+    }
+    const savedLocale = localStorage.getItem("applingo.locale");
+    if (savedLocale === "en" || savedLocale === "zh-CN") {
+      locale = savedLocale;
+    }
+  } catch {
+    // Keep defaults if localStorage is unavailable.
+  }
+
+  root.dataset.locale = locale;
+  root.lang = locale;
+
   if (new URLSearchParams(location.search).get("window") === "overlay") {
     root.dataset.overlay = "";
     return;
   }
-  let mode = "system";
-  try {
-    const saved = localStorage.getItem("applingo.appearance");
-    if (saved === "dark" || saved === "light") mode = saved;
-  } catch {
-    // 禁用本地存储时仍可跟随系统。
-  }
-  root.dataset.appearance = mode;
-  root.dataset.theme = mode === "system"
-    ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-    : mode;
+
+  root.dataset.appearance = appearance;
+  root.dataset.theme =
+    appearance === "system"
+      ? matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : appearance;
 })();

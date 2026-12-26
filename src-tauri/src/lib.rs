@@ -1,3 +1,4 @@
+mod i18n;
 #[cfg(target_os = "windows")]
 #[path = "windows/mod.rs"]
 mod platform;
@@ -7,17 +8,27 @@ mod platform;
 mod recognition;
 mod runtime;
 use serde::Serialize;
-use std::env::consts::{ARCH, OS};
+use std::{
+    env::consts::{ARCH, OS},
+    sync::OnceLock,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent, Wry,
 };
 
 const APP_NAME: &str = "AppLingo";
 const MAIN_WINDOW: &str = "main";
 const SHOW: &str = "show";
 const QUIT: &str = "quit";
+
+struct TrayItems {
+    show: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+static TRAY_ITEMS: OnceLock<TrayItems> = OnceLock::new();
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,12 +66,18 @@ fn should_restore(button: MouseButton, state: MouseButtonState) -> bool {
 }
 
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, SHOW, "显示主窗口", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, QUIT, "退出 AppLingo", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, SHOW, i18n::tray_show(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT, i18n::tray_quit(), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
+    let _ = TRAY_ITEMS.set(TrayItems { show, quit });
 
-    TrayIconBuilder::new()
-        .icon(tauri::include_image!("icons/32x32.png"))
+    #[cfg(target_os = "macos")]
+    let builder =
+        TrayIconBuilder::new().icon_templated(tauri::include_image!("icons/tray-template.png"));
+    #[cfg(not(target_os = "macos"))]
+    let builder = TrayIconBuilder::new().icon(tauri::include_image!("icons/32x32.png"));
+
+    builder
         .tooltip(APP_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -86,6 +103,40 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 #[tauri::command]
+fn set_locale(app: AppHandle, locale: String) -> Result<(), String> {
+    let resolved = i18n::set(&locale);
+    if let Some(items) = TRAY_ITEMS.get() {
+        items
+            .show
+            .set_text(i18n::tray_show())
+            .map_err(|e| e.to_string())?;
+        items
+            .quit
+            .set_text(i18n::tray_quit())
+            .map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit_to("overlay", "locale-changed", resolved.code());
+    Ok(())
+}
+
+#[tauri::command]
+fn relaunch_app(app: AppHandle) {
+    app.request_restart();
+}
+
+#[tauri::command(async)]
+fn reveal_app() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        platform::reveal_app()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Finder is only available on macOS".into())
+    }
+}
+
+#[tauri::command]
 fn overlay_ready(window: tauri::WebviewWindow, id: u64, phase: recognition::Phase) {
     #[cfg(target_os = "windows")]
     platform::show(window, id, phase);
@@ -100,8 +151,11 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            set_locale,
             runtime::runtime_status,
             runtime::open_settings,
+            reveal_app,
+            relaunch_app,
             overlay_ready
         ])
         .setup(|app| {

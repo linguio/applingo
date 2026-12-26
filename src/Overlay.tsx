@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Scanline } from "./components/Scanline";
+import { boxRevealDelay, computeOverlayMotion, OVERLAY_MOTION } from "./styles/tokens";
 import "./overlay.css";
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -16,17 +18,36 @@ export type Frame = {
 
 function position(r: Rect) {
   return {
-    left: r.x * 100 + "%", top: r.y * 100 + "%",
-    width: r.w * 100 + "%", height: r.h * 100 + "%",
+    left: `${r.x * 100}%`,
+    top: `${r.y * 100}%`,
+    width: `${r.w * 100}%`,
+    height: `${r.h * 100}%`,
   };
 }
 
 export default function Overlay() {
   const [frame, setFrame] = useState<Frame>();
   useLayoutEffect(() => {
-    const subscription = listen<Frame>("recognition", ({ payload }) => setFrame(payload));
-    void subscription.then(() => invoke("overlay_ready", { id: 0, phase: "Idle" }));
-    return () => { void subscription.then(stop => stop()); };
+    const applyLocale = (code: string) => {
+      const next = code === "zh-CN" ? "zh-CN" : "en";
+      document.documentElement.dataset.locale = next;
+      document.documentElement.lang = next;
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "applingo.locale" && event.newValue) {
+        applyLocale(event.newValue);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
+    const frameSub = listen<Frame>("recognition", ({ payload }) => setFrame(payload));
+    const localeSub = listen<string>("locale-changed", ({ payload }) => applyLocale(payload));
+    void frameSub.then(() => invoke("overlay_ready", { id: 0, phase: "Idle" })).catch(() => {});
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      void frameSub.then((stop) => stop()).catch(() => {});
+      void localeSub.then((stop) => stop()).catch(() => {});
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -39,21 +60,8 @@ export default function Overlay() {
   return <FrameView frame={frame} />;
 }
 
-const FAST = 0.34;
-const SLOW = 0.11;
-const DURATION = 2.4;
-
-// 与 recognition/motion.rs 一致，对速度的 smoothstep 曲线求积分，掉帧也不累积误差。
-function motion(scanSeconds: number, activeSeconds: number) {
-  const u = Math.min(1, activeSeconds / DURATION);
-  const smooth = u * u * (3 - 2 * u);
-  const integral = u * u * u * (1 - 0.5 * u);
-  const turns = FAST * scanSeconds + DURATION * (FAST * u - (FAST - SLOW) * integral)
-    + SLOW * Math.max(0, activeSeconds - DURATION);
-  return { turns, level: 1 - 0.22 * smooth };
-}
-
-function Spectrum({ active }: { active: boolean }) {
+function Spectrum({ phase }: { phase: Frame["phase"] }) {
+  const active = phase === "Active";
   const spectrum = useRef<HTMLDivElement>(null);
   const activeSince = useRef<number | null>(null);
 
@@ -69,16 +77,18 @@ function Spectrum({ active }: { active: boolean }) {
 
     function draw(now: number) {
       const end = Math.max(start, Math.min(now, activeSince.current ?? now));
-      const { turns, level } = motion((end - start) / 1000, Math.max(0, now - end) / 1000);
-      element.style.setProperty("--spectrum-angle", turns + "turn");
+      const { turns, level, glow } = computeOverlayMotion((end - start) / 1000, Math.max(0, now - end) / 1000);
+      element.style.setProperty("--spectrum-angle", `${turns}turn`);
       element.style.setProperty("--spectrum-level", String(level));
+      element.style.setProperty("--spectrum-glow", String(glow));
       request = requestAnimationFrame(draw);
     }
 
     function update() {
       cancelAnimationFrame(request);
       if (reduce.matches) {
-        element.style.setProperty("--spectrum-level", "0.8");
+        element.style.setProperty("--spectrum-level", String(OVERLAY_MOTION.reducedMotionOpacity));
+        element.style.setProperty("--spectrum-glow", "0");
       } else {
         draw(performance.now());
       }
@@ -91,7 +101,11 @@ function Spectrum({ active }: { active: boolean }) {
     };
   }, []);
 
-  return <div ref={spectrum} className="spectrum" aria-hidden="true" />;
+  return (
+    <div ref={spectrum} className="spectrum" aria-hidden="true">
+      <Scanline scanning={phase === "Scanning"} />
+    </div>
+  );
 }
 
 export function FrameView({ frame }: { frame: Frame }) {
@@ -99,11 +113,20 @@ export function FrameView({ frame }: { frame: Frame }) {
 
   return (
     <div className="overlay" key={frame.sessionId} data-tone={frame.surfaceTone}>
-      {(frame.phase === "Scanning" || active) && <Spectrum active={active} />}
-      {active && frame.labels.map(({ id, source, tone }, index) => (
-        <span className="annotation" key={id} data-tone={tone} aria-hidden="true"
-          style={{ ...position(source), animationDelay: (index % 8) * 14 + 80 + "ms" }} />
-      ))}
+      {(frame.phase === "Scanning" || active) && <Spectrum phase={frame.phase} />}
+      {active &&
+        frame.labels.map(({ id, source, tone }) => (
+          <span
+            className="annotation"
+            key={id}
+            data-tone={tone}
+            aria-hidden="true"
+            style={{
+              ...position(source),
+              animationDelay: boxRevealDelay(source.y),
+            }}
+          />
+        ))}
       {frame.toast && (
         <div className="notice" role="status" style={frame.toastRect ? position(frame.toastRect) : undefined}>
           {frame.toast}

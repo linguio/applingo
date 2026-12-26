@@ -2,6 +2,7 @@
 mod tests;
 
 use crate::{
+    i18n::{self, Notice},
     recognition::{Rect, Scan, ToneMap, Word},
     runtime::{self, Target},
 };
@@ -204,20 +205,21 @@ fn sample_tones(bitmap: &SoftwareBitmap) -> Result<ToneMap> {
 }
 
 pub fn recognize(id: u64, target: Target) -> std::result::Result<Scan, &'static str> {
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| "无法启动 Windows 识别服务")?;
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+        .map_err(|_| i18n::text(Notice::WinServiceStartFailed))?;
     let result = (|| {
-        let engine = report_language().ok_or("请在 Windows 语言设置中安装 OCR 语言包")?;
+        let engine = report_language().ok_or_else(|| i18n::text(Notice::WinOcrPackMissing))?;
         let bitmap = capture_frame(target, || {
             runtime::scanning(id) && super::target(target.window) == Ok(target)
         })
-        .map_err(|_| "无法采集此窗口，请检查捕获权限或内容保护")?;
+        .map_err(|_| i18n::text(Notice::WinCaptureFailed))?;
         if !runtime::scanning(id) {
-            return Err("已取消");
+            return Err(i18n::text(Notice::Cancelled));
         }
         let tones = sample_tones(&bitmap).unwrap_or_default();
         runtime::scan_tone(id, tones.surface());
-        let words =
-            read(&bitmap, engine, || runtime::scanning(id)).map_err(|_| "本地文字识别失败")?;
+        let words = read(&bitmap, engine, || runtime::scanning(id))
+            .map_err(|_| i18n::text(Notice::WinOcrFailed))?;
         Ok(Scan { words, tones })
     })();
     unsafe { RoUninitialize() };

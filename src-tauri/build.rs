@@ -13,6 +13,7 @@ fn main() {
             "QuartzCore",
             "Vision",
             "CoreGraphics",
+            "CoreText",
             "Foundation",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
