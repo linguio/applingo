@@ -1,6 +1,6 @@
 # AppLingo 视觉与交互规范
 
-> 2026-12-25 第三版视觉方向已确认，Base UI 与 JetBrains Mono 已选定；0.5.0 新设计尚未实施。0.4.0 冷雾版的 Windows 验收及 macOS 待复核结论见 [历史 SPEC](../spec/2026-12-25-applingo-v04-design-system.md)。本文为后续设计的唯一有效规范，不将项目专属规则写入公共 Skill。
+> 2026-12-25 第三版视觉方向已确认，Base UI 与 JetBrains Mono 已选定；0.5.0 新设计已落地实现（macOS 实机已验收，Windows 待 CI 与实机复核）。0.4.0 冷雾版的 Windows 验收记录见 [历史 SPEC](../spec/2026-12-25-applingo-v04-design-system.md)。本文为后续设计的唯一有效规范，不将项目专属规则写入公共 Skill。
 
 ## 设计原则
 

@@ -1,6 +1,6 @@
 # AppLingo · AI 视觉与基础 UI 体系修订
 
-> 状态：已定型（视觉与基础组件方向；适用版本：0.5.0，尚未实施） · 2026-12-26 · [长期规范](../product/design-system.md) · [视觉原型](../product/assets/2026-12-25-google-ai/README.md)
+> 状态：已落地（macOS 实机已验收，Windows 待 CI 与实机复核；适用版本：0.5.0） · 2026-12-27 · [长期规范](../product/design-system.md) · [视觉原型](../product/assets/2026-12-25-google-ai/README.md)
 
 ## 背景与目标
 
@@ -22,9 +22,9 @@
 
 ## 验收标准
 
-- [ ] 共用语义 Token、系统/浅深主题与持久化选择；常用组件均使用统一 Token，不存在分散的硬编码风格。
-- [ ] 英文、数字 JetBrains Mono 正常加载，中文系统回退，无网络字体依赖；随应用保留原始字体许可。
-- [ ] 基础组件占位、焦点、键盘、禁用/加载/成功/错误/空状态、消息层级及可读性有统一预览与实测。
-- [ ] Windows / macOS 的主界面、覆盖层、主题、混合明暗目标窗口、多屏/DPI、焦点、权限、Esc、取消、减少动态效果和鼠标穿透实际验收；识别成功后流彩连续变淡变慢，不抢视觉。
-- [ ] 现有识别链路与平台权限/快捷键无回归；前端构建、Rust 校验、双端 CI 与实机分别记录实际结果，未验证项不勾选。
-- [ ] 原型与历史设计资料可回溯；业务未实施能力仍清楚标注为规划。
+- [x] 共用语义 Token（`tokens/design-tokens.json` -> `scripts/sync-tokens.mjs` 生成 CSS / TS / Rust FFI，接入 `tokens:check`）、系统/浅深主题与持久化选择、默认英文 + 简体中文切换；常用组件均使用统一 Token。
+- [x] 英文、数字 JetBrains Mono v2.304 本地加载（WebView 使用 WOFF2、macOS 原生提示通过 CoreText 加载 `JetBrainsMonoNL-Medium.ttf`），关闭代码连字，中文系统回退，无网络字体依赖；随应用保留 `OFL.txt` 与 `AUTHORS.txt`。
+- [x] 基础组件占位、焦点、键盘、禁用/加载/成功/错误/空状态、消息层级及可读性已提供 `?window=showcase` 独立展示页并完成构建与模拟渲染核验。
+- [ ] Windows / macOS 实机验收：macOS（签发 `AppLingo.app`、三项权限引导、双主题与中英文切换、菜单栏模板图标、扫描光束与低亮常驻流彩、原位识别框与 `Esc` 清除）已实机验收；Windows 构建与真机（多屏/DPI、混合明暗、减少动态效果、鼠标穿透）待 CI 与实机复核。
+- [x] 前端构建（`npm run build`）、Rust 单测（`cargo test` 22/22）、`cargo clippy --all-targets -- -D warnings` 与 Clang arm64/x86_64 30 字段 FFI 对齐校验均已通过；Windows 端编译与实机待复核。
+- [x] 原型与历史设计资料可回溯；ACP 与发音词库等未实施能力仍清楚标注为规划。

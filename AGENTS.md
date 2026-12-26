@@ -1,6 +1,6 @@
 # AppLingo Agent 总纲
 
-**Learn the language of your apps.** 0.3.0 已收口落地 Rust + Tauri 2 + React 的整窗识别、Google 四色常驻流光与原位标注（Windows 实机已验收，macOS 待实机复核）；0.4.0 冷雾设计体系已完成 Windows 实机验收、macOS 待复核；0.5.0 第三版 AI 视觉与基础 UI 修订已定型、尚未实施，ACP AI 翻译另行定稿；0.2.0 桌面壳与 0.1.6 Go/Wails 基线保留于 Git 历史与归档文档。不得宣称未实现或未验证能力。
+**Learn the language of your apps.** 0.5.0 已落地第三版 AI 视觉与基础 UI 体系、单一语义 Token 源、JetBrains Mono 字体、默认英文 + 简体中文切换、扫描光束与低亮常驻流彩、macOS 分步权限引导及单色菜单栏模板图标（macOS 实机已验收，Windows 待 CI 与实机复核）；ACP AI 整窗翻译与发音词库仍为后续独立规划；0.4.0 冷雾验收记录、0.3.0 识别基线、0.2.0 桌面壳与 0.1.6 Go/Wails 基线保留于 Git 历史与归档文档。不得宣称未实现或未验证能力。
 
 ## 先读
 
